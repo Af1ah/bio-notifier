@@ -89,13 +89,14 @@ class RecalculateAttendanceChunk implements ShouldQueue
                 if ($workDate && ($workDate < $run->from_date->toDateString() || $workDate > $run->to_date->toDateString())) {
                     throw new \InvalidArgumentException('Work date is outside the calculation run.');
                 }
-                $run->update(['state' => 'running']);
                 foreach ($this->userIds as $employeeId) {
                     foreach (CarbonPeriod::create($workDate ?? $run->from_date, $workDate ?? $run->to_date) as $date) {
                         DB::transaction(function () use ($run, $employeeId, $date, $calculator) {
                             $locked = AttendanceCalculationRun::lockForUpdate()->findOrFail($run->id);
                             $key = ['attendance_calculation_run_id' => $run->id, 'employee_id_snapshot' => $employeeId, 'work_date' => $date->toDateString()];
                             if (DB::table('attendance_calculation_results')->where($key)->exists()) {
+                                $locked->update(['state' => $this->progressState($locked->completed, $locked->skipped, $locked->total)]);
+
                                 return;
                             }
                             $user = User::lockForUpdate()->find($employeeId);
@@ -106,26 +107,38 @@ class RecalculateAttendanceChunk implements ShouldQueue
                             }
                             DB::table('attendance_calculation_results')->insert($key + ['outcome' => $eligible ? 'completed' : 'skipped',
                                 'reason' => $eligible ? null : ($user ? 'employee_excluded' : 'employee_removed'), 'created_at' => now(), 'updated_at' => now()]);
-                            $results = DB::table('attendance_calculation_results')->where('attendance_calculation_run_id', $run->id);
-                            $completed = (clone $results)->where('outcome', 'completed')->count() + $locked->legacy_completed_credit;
-                            $skipped = (clone $results)->where('outcome', 'skipped')->count();
+                            // The result and its progress counters commit together under the run lock.
+                            $completed = $locked->completed + (int) $eligible;
+                            $skipped = $locked->skipped + (int) ! $eligible;
                             $locked->update(['completed' => $completed, 'skipped' => $skipped, 'failed' => 0, 'last_error' => null,
-                                'state' => $completed + $skipped >= $locked->total ? ($skipped ? 'completed_with_skips' : 'completed') : 'running']);
+                                'state' => $this->progressState($completed, $skipped, $locked->total)]);
                         }, 3);
                     }
                 }
-                DB::transaction(function () use ($run) {
-                    $locked = AttendanceCalculationRun::lockForUpdate()->findOrFail($run->id);
-                    $results = DB::table('attendance_calculation_results')->where('attendance_calculation_run_id', $run->id);
-                    $completed = (clone $results)->where('outcome', 'completed')->count() + $locked->legacy_completed_credit;
-                    $skipped = (clone $results)->where('outcome', 'skipped')->count();
-                    $locked->update(['completed' => $completed, 'skipped' => $skipped, 'state' => $completed + $skipped >= $locked->total ? ($skipped ? 'completed_with_skips' : 'completed') : 'running']);
-                });
+                if ($workDate === null) {
+                    // Reconcile historical jobs against the ledger, including migrated credit.
+                    DB::transaction(function () use ($run) {
+                        $locked = AttendanceCalculationRun::lockForUpdate()->findOrFail($run->id);
+                        $results = DB::table('attendance_calculation_results')->where('attendance_calculation_run_id', $run->id);
+                        $completed = (clone $results)->where('outcome', 'completed')->count() + $locked->legacy_completed_credit;
+                        $skipped = (clone $results)->where('outcome', 'skipped')->count();
+                        $locked->update(['completed' => $completed, 'skipped' => $skipped, 'state' => $this->progressState($completed, $skipped, $locked->total)]);
+                    });
+                }
             } catch (\Throwable $e) {
                 if (isset($run)) {
                     $run->update(['failed' => 1, 'last_error' => 'Calculation failed; inspect the failed queue job and retry.', 'state' => 'failed']);
                 }throw $e;
             }
         });
+    }
+
+    private function progressState(int $completed, int $skipped, int $total): string
+    {
+        if ($completed + $skipped < $total) {
+            return 'running';
+        }
+
+        return $skipped > 0 ? 'completed_with_skips' : 'completed';
     }
 }

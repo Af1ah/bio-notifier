@@ -29,9 +29,8 @@ class AttendanceCalculationService
             // the first calculation, where there is no day row to lock yet.
             User::whereKey($user->id)->lockForUpdate()->firstOrFail();
             $set = $this->assignments->resolve($user, $workDate);
-            $calendarKind = app(CompensatoryLeaveService::class)->calendarKind($user, $workDate);
             $manual = ManualAttendanceEntry::with(['schedule', 'ruleRevision'])->where('user_id', $user->id)->whereDate('work_date', $workDate)->orderBy('id')->get();
-            $signature = $this->inputSignature($user, $workDate, $set);
+            $signature = $this->inputSignature($user, $workDate, $set, $manual);
             $day = AttendanceDay::where('user_id', $user->id)->whereDate('work_date', $workDate->toDateString())->lockForUpdate()->first()
                 ?? new AttendanceDay(['user_id' => $user->id, 'work_date' => $workDate->toDateString()]);
             if ($day->exists && ($day->explanation['input_signature'] ?? null) === $signature) {
@@ -54,6 +53,7 @@ class AttendanceCalculationService
 
                 return $day->fresh('occurrences');
             }
+            $calendarKind = app(CompensatoryLeaveService::class)->calendarKind($user, $workDate);
             app(PayrollFreshnessService::class)->invalidate($user->id, $workDate);
             if ($day->exists) {
                 $day->revisions()->firstOrCreate(['revision' => $day->calculation_revision], ['snapshot' => ['day' => $day->toArray(), 'occurrences' => $day->occurrences()->with(['punches', 'schedule', 'ruleRevision'])->get()->toArray(), 'approvals' => $day->approvals()->get()->toArray()], 'had_approved_attendance' => $day->approvals()->where('type', 'attendance')->where('state', 'approved')->exists(), 'had_approved_overtime' => $day->approvals()->where('type', 'overtime')->where('state', 'approved')->exists(), 'superseded_at' => now()]);
@@ -122,16 +122,17 @@ class AttendanceCalculationService
                     }
                 }
                 $workedIntervals = $this->mergeIntervals($workedIntervals);
-                $minutes = $this->unionMinutes($workedIntervals);
-                $breakMinutes = $this->breakMinutes($rule, $workDate, $workedIntervals);
-                $minutes = max(0, $minutes - $breakMinutes);
+                $grossMinutes = $this->unionMinutes($workedIntervals);
+                $netIntervals = $this->withoutBreaks($rule, $workDate, $workedIntervals);
+                $minutes = $this->unionMinutes($netIntervals);
+                $breakMinutes = $grossMinutes - $minutes;
                 foreach ($punches as $p) {
                     $used[] = $p->id;
                 }
                 $late = $in ? $this->wholeMinutes(max(0, $start->diffInMinutes($in->punched_at, false) - (int) $rule->arrival_grace_minutes)) : 0;
                 $outAt = $assumed ?? $out?->punched_at;
                 $early = $outAt ? $this->wholeMinutes(max(0, $outAt->diffInMinutes($end, false) - (int) $rule->departure_grace_minutes)) : 0;
-                $occ = $day->occurrences()->create(['shift_assignment_slot_id' => $slot->id, 'schedule_id' => $slot->schedule_id, 'shift_rule_revision_id' => $rule->id, 'position' => $slot->position, 'window_starts_at' => $windowStart, 'window_ends_at' => $cutoff, 'first_in_at' => $in?->punched_at, 'last_out_at' => $out?->punched_at, 'assumed_out_at' => $assumed, 'candidate_worked_minutes' => $minutes, 'approved_worked_minutes' => ($assumed || $manualForShift->isNotEmpty()) ? 0 : $minutes, 'late_minutes' => $late, 'early_minutes' => $early, 'source' => $manualForShift->isEmpty() ? ($punches->contains(fn ($punch) => $punch->portal_user_id !== null) ? 'portal' : 'device') : ($punches->isEmpty() ? 'manual' : 'mixed'), 'status' => ($assumed || $manualForShift->isNotEmpty()) ? 'pending_approval' : ($in && $outAt ? 'complete' : 'missing_punch'), 'exception_flags' => $assumed ? ['missing_checkout'] : (! $in || ! $outAt ? ['missing_punch'] : []), 'explanation' => ['gross_minutes' => $this->unionMinutes($workedIntervals), 'break_minutes' => $breakMinutes, 'punch_method' => $rule->punch_method, 'worked_intervals' => collect($workedIntervals)->map(fn ($v) => [$v[0]->toIso8601String(), $v[1]->toIso8601String()])->all(), 'open_in_at' => $open?->punched_at?->toIso8601String()]]);
+                $occ = $day->occurrences()->create(['shift_assignment_slot_id' => $slot->id, 'schedule_id' => $slot->schedule_id, 'shift_rule_revision_id' => $rule->id, 'position' => $slot->position, 'window_starts_at' => $windowStart, 'window_ends_at' => $cutoff, 'first_in_at' => $in?->punched_at, 'last_out_at' => $out?->punched_at, 'assumed_out_at' => $assumed, 'candidate_worked_minutes' => $minutes, 'approved_worked_minutes' => ($assumed || $manualForShift->isNotEmpty()) ? 0 : $minutes, 'late_minutes' => $late, 'early_minutes' => $early, 'source' => $manualForShift->isEmpty() ? ($punches->contains(fn ($punch) => $punch->portal_user_id !== null) ? 'portal' : 'device') : ($punches->isEmpty() ? 'manual' : 'mixed'), 'status' => ($assumed || $manualForShift->isNotEmpty()) ? 'pending_approval' : ($in && $outAt ? 'complete' : 'missing_punch'), 'exception_flags' => $assumed ? ['missing_checkout'] : (! $in || ! $outAt ? ['missing_punch'] : []), 'explanation' => ['gross_minutes' => $grossMinutes, 'break_minutes' => $breakMinutes, 'punch_method' => $rule->punch_method, 'worked_intervals' => collect($workedIntervals)->map(fn ($v) => [$v[0]->toIso8601String(), $v[1]->toIso8601String()])->all(), 'open_in_at' => $open?->punched_at?->toIso8601String()]]);
                 foreach ($punches as $p) {
                     $occ->punches()->create(['attendance_log_id' => $p->id, 'role' => $p->id === $in?->id ? 'in' : ($p->id === $out?->id ? 'out' : 'evidence')]);
                 }
@@ -141,7 +142,6 @@ class AttendanceCalculationService
                 if ($assumed) {
                     $this->approval($day, $occ, 'attendance', ['reason' => 'missing_checkout', 'assumed_out_at' => $assumed->toIso8601String(), 'minutes' => $minutes]);
                 }
-                $netIntervals = $this->withoutBreaks($rule, $workDate, $workedIntervals);
                 $intervals = array_merge($intervals, $netIntervals);
                 $occurrences[] = [$occ, $rule, $end, $netIntervals];
             }
@@ -164,7 +164,7 @@ class AttendanceCalculationService
         }, 3);
     }
 
-    public function inputSignature(User $user, Carbon $date, $set): string
+    public function inputSignature(User $user, Carbon $date, $set, ?Collection $manual = null): string
     {
         $rules = [];
         $windows = [];
@@ -179,7 +179,8 @@ class AttendanceCalculationService
             $windows[] = [TenantTimezone::parse($date->toDateString().' '.$rule->start_time)->subMinutes($rule->earliest_arrival_minutes), $cutoff];
             $rules[] = [$slot->id, $rule->toArray(), now()->gte($cutoff), DB::table('shift_break_weekdays')->whereIn('shift_break_id', $rule->breaks->pluck('id'))->orderBy('id')->get()->toArray()];
         }
-        foreach (ManualAttendanceEntry::with('ruleRevision')->where('user_id', $user->id)->whereDate('work_date', $date)->get() as $entry) {
+        $manual ??= ManualAttendanceEntry::with('ruleRevision')->where('user_id', $user->id)->whereDate('work_date', $date)->orderBy('id')->get();
+        foreach ($manual as $entry) {
             $rule = $entry->ruleRevision;
             $windows[] = [TenantTimezone::parse($date->toDateString().' '.$rule->start_time)->subMinutes($rule->earliest_arrival_minutes), TenantTimezone::parse($date->toDateString().' '.$rule->end_time)->addDays($rule->end_day_offset)->addMinutes($rule->checkout_cutoff_minutes)];
         }
@@ -190,7 +191,7 @@ class AttendanceCalculationService
         })->orderBy('id')->get(['id', 'punched_at', 'status'])->toArray() : [];
         $policy = $set?->dailyPolicyRuleRevision?->schedule?->activeRuleRevision($date);
 
-        return hash('sha256', json_encode([$user->pin, $set?->id, $policy?->toArray(), $rules, $punches, ManualAttendanceEntry::where('user_id', $user->id)->whereDate('work_date', $date)->orderBy('id')->get()->toArray(), $this->isHoliday($user, $date)], JSON_THROW_ON_ERROR));
+        return hash('sha256', json_encode([$user->pin, $set?->id, $policy?->toArray(), $rules, $punches, $manual->map(fn ($entry) => $entry->attributesToArray())->all(), $this->isHoliday($user, $date)], JSON_THROW_ON_ERROR));
     }
 
     /** Update derived attendance only; device punches remain immutable. */
@@ -325,6 +326,10 @@ class AttendanceCalculationService
 
     private function mergeIntervals(array $intervals): array
     {
+        if (config('attendance.interval_binary') && ($merged = app(GoAttendanceIntervals::class)->merge($intervals)) !== null) {
+            return $merged;
+        }
+
         $result = [];
         foreach (collect($intervals)->sortBy(fn ($v) => TenantTimezone::parse($v[0])->timestamp) as [$start,$end]) {
             $start = TenantTimezone::parse($start);
