@@ -4,6 +4,7 @@ Client-facing configuration and operations are in [Client guides](../client/READ
 
 | Document | Scope |
 | --- | --- |
+| [API and integration reference](api-reference.md) | HTTP contracts, device support, expiration and attendance recalculation |
 | [Leave system design and rollout](leave-system.md) | Approved plan, schema, credit/reward evidence, tenant settings, migration and verification |
 | [Production stamps rollout](production-stamps-rollout-2026-10-20.md) | Backup, migrations, data hashes, service verification and device-test limits |
 | [ADMS stamps, historical uploads and device clearing](adms-stamps-history-and-clear-2026-10-20.md) | Protocol comparison, 8,000-record imports, bounded queues and attendance-only deletion |
