@@ -63,15 +63,15 @@ class DeviceResource extends Resource
                         ->helperText(fn ($get) => $get('vendor') === 'matrix' ? 'Optional for Matrix COSEC (used as local identifier).' : null),
                     Select::make('connection_mode')
                         ->label('Connection')->options(['direct'=>'Direct network','remote'=>'Remote site bridge'])->default('direct')->live()
-                        ->visible(fn($get)=>$get('vendor')==='matrix'),
+                        ->visible(fn($get)=>in_array($get('vendor'),['matrix','hikvision'],true)),
                     Select::make('site_bridge_id')->label('Site bridge')
                         ->options(fn()=>\App\Models\SiteBridge::where('tenant_id',(string)tenant('id'))->whereNull('revoked_at')->whereNotNull('public_key')->pluck('name','id'))
                         ->required(fn($get)=>$get('connection_mode')==='remote')
-                        ->visible(fn($get)=>$get('vendor')==='matrix' && $get('connection_mode')==='remote'),
+                        ->visible(fn($get)=>in_array($get('vendor'),['matrix','hikvision'],true) && $get('connection_mode')==='remote'),
                     TextInput::make('remote_web_host')->label('Browser hostname')->disabled()->dehydrated(false)
                         ->afterStateHydrated(function ($component, $record) { if ($record?->exists) $component->state(app(\App\Services\Bridge\BridgeGateway::class)->webHost($record)); })
-                        ->visible(fn($get,$record)=>$record?->exists && $get('vendor')==='matrix' && $get('connection_mode')==='remote')
-                        ->helperText('Uses the existing bridge domain. Open one Matrix device per browser session; use a separate private window for another device.'),
+                        ->visible(fn($get,$record)=>$record?->exists && in_array($get('vendor'),['matrix','hikvision'],true) && $get('connection_mode')==='remote')
+                        ->helperText('Uses the existing bridge domain. Open one device per browser session; use a separate private window for another device.'),
                     TextInput::make('ip_address')
                         ->label('IP Address')
                         ->required(fn ($get) => in_array($get('vendor'), ['hikvision', 'matrix'])),
@@ -229,7 +229,7 @@ class DeviceResource extends Resource
             ])
             ->recordActions([
                 Action::make('remote_web')->label('Open remote interface')->icon('heroicon-o-globe-alt')
-                    ->visible(fn($record)=>$record->vendor==='matrix' && $record->connection_mode==='remote')
+                    ->visible(fn($record)=>in_array($record->vendor,['matrix','hikvision'],true) && $record->connection_mode==='remote')
                     ->url(fn($record)=>url('/'.tenant('shortname').'/bridge-device/'.$record->getKey().'/open'))->openUrlInNewTab(),
                 ActionGroup::make([
                     ViewAction::make(),
@@ -275,12 +275,13 @@ class DeviceResource extends Resource
                                 }
                             } elseif ($record->vendor === 'hikvision') {
                                 try {
+                                    $connection=app(\App\Services\Bridge\BridgeGateway::class)->connection($record);
                                     Hikvision::registerDevice('device_'.$record->id, [
-                                        'ip' => $record->ip_address,
-                                        'port' => $record->port ?? 80,
+                                        'ip' => $connection['ip'],
+                                        'port' => $connection['port'],
                                         'username' => $record->username,
                                         'password' => $record->password,
-                                        'protocol' => $record->protocol ?? 'http',
+                                        'protocol' => $connection['protocol'],
                                         'timeout' => 5,
                                         'verify_ssl' => false,
                                     ]);

@@ -51,4 +51,20 @@ class BridgeWebRouteTest extends TestCase
         $this->actingAs((new User())->forceFill(['id'=>42,'privilege'=>1,'role'=>'user']));
         $this->get('/secumax/bridge-device/5/open')->assertForbidden();
     }
+    public function test_hikvision_uses_the_same_authorized_launch_route(): void
+    {
+        DB::table('devices')->insert(['id'=>6,'vendor'=>'hikvision','connection_mode'=>'remote']);
+        $this->actingAs((new User())->forceFill(['id'=>42,'privilege'=>14,'role'=>'admin']));
+        $gateway=\Mockery::mock(BridgeGateway::class);
+        $gateway->shouldReceive('webUrl')->once()->withArgs(fn($device)=>$device->id===6)->andReturn('https://bridge.aflahdev.in/launch/hik-test');
+        $this->app->instance(BridgeGateway::class,$gateway);
+        $this->get('/secumax/bridge-device/6/open')->assertRedirect('https://bridge.aflahdev.in/launch/hik-test');
+    }
+    public function test_remote_hikvision_keeps_https_on_the_loopback_tunnel(): void
+    {
+        $gateway=\Mockery::mock(BridgeGateway::class)->makePartial();
+        $device=(new \App\Models\Device())->forceFill(['vendor'=>'hikvision','connection_mode'=>'remote','protocol'=>'https','port'=>443]);
+        $gateway->shouldReceive('endpoint')->once()->with($device)->andReturn('https://127.0.0.1:43001');
+        $this->assertSame(['ip'=>'127.0.0.1','port'=>43001,'protocol'=>'https'],$gateway->connection($device));
+    }
 }

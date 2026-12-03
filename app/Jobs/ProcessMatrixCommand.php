@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\DeviceCommand;
 use App\Models\Organisation;
 use App\Services\Attendance\MatrixDeviceService;
+use App\Services\Attendance\MatrixMaintenance;
 use Carbon\Carbon;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -39,15 +40,25 @@ class ProcessMatrixCommand implements ShouldQueue
                 return;
             }
 
-            if ($device->connection_mode === 'remote') {
+            $content = $command->command_content;
+            $maintenanceMethod = array_search($content, array_map(fn (array $item): string => $item['content'], MatrixMaintenance::COMMANDS), true);
+
+            if ($device->connection_mode === 'remote' || $maintenanceMethod !== false) {
                 $claimed = DeviceCommand::whereKey($command->id)->where('status','pending')->where('outcome_unknown',false)
                     ->update(['status'=>'sent','sent_at'=>now()]);
                 if (!$claimed) return;
             }
             $matrixService = app(MatrixDeviceService::class);
-            $content = $command->command_content;
 
-            if (str_starts_with($content, 'INFO') || str_starts_with($content, 'CHECK')) {
+            if ($maintenanceMethod !== false) {
+                $result = $matrixService->maintenance($device, $maintenanceMethod);
+                $command->update([
+                    'status' => $result['success'] ? 'acknowledged' : 'failed',
+                    'outcome_unknown' => ! empty($result['outcome_unknown']),
+                    'response' => $result['message'],
+                ]);
+
+            } elseif (str_starts_with($content, 'INFO') || str_starts_with($content, 'CHECK')) {
                 $result = $matrixService->checkConnection($device);
                 if ($result['success']) {
                     $device->update([
@@ -180,7 +191,7 @@ class ProcessMatrixCommand implements ShouldQueue
 
         } catch (\Exception $e) {
             Log::error('Matrix API Error: '.$e->getMessage());
-            $uncertain = isset($claimed, $device) && $claimed && $device->connection_mode === 'remote'
+            $uncertain = isset($claimed, $device) && $claimed && ($device->connection_mode === 'remote' || $maintenanceMethod !== false)
                 && !preg_match('/^(INFO|CHECK|DATA QUERY)/', $command->command_content);
             $command?->update(['status' => 'failed', 'outcome_unknown' => $uncertain,
                 'response' => $uncertain ? 'Outcome unknown after an execution error. Reconcile device state before retrying.' : 'Matrix API Error: '.$e->getMessage()]);

@@ -9,6 +9,28 @@ use App\Models\DeviceCommand;
 
 class DeviceCommandBuilder
 {
+    public function clearAlarm(Device $device): DeviceCommand
+    {
+        return $this->matrixMaintenance($device, 'clearAlarm');
+    }
+
+    public function deleteAllCredentials(Device $device): DeviceCommand
+    {
+        return $this->matrixMaintenance($device, 'deleteAllCredentials');
+    }
+
+    public function resetSystemConfiguration(Device $device): DeviceCommand
+    {
+        return $this->matrixMaintenance($device, 'resetSystemConfiguration');
+    }
+
+    private function matrixMaintenance(Device $device, string $method): DeviceCommand
+    {
+        MatrixMaintenance::authorize($device);
+
+        return $this->createCommand($device, 'CLEAR', MatrixMaintenance::COMMANDS[$method]['content']);
+    }
+
     public function info(Device $device): DeviceCommand
     {
         return $this->createCommand($device, 'INFO', 'INFO');

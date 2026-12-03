@@ -517,6 +517,51 @@ class MatrixDeviceService
     }
 
     /**
+     * Commands documented in the manual's "Sending Commands to Device" table.
+     */
+    public function maintenance(Device $device, string $method): array
+    {
+        if ($device->vendor !== 'matrix' || ! isset(MatrixMaintenance::COMMANDS[$method])) {
+            throw new \InvalidArgumentException('Unsupported Matrix maintenance command.');
+        }
+
+        try {
+            $baseUrl = $this->buildBaseUrl($device);
+        } catch (\RuntimeException $e) {
+            return ['success' => false, 'message' => $e->getMessage(), 'code' => null];
+        }
+
+        $parameters = ['action' => MatrixMaintenance::COMMANDS[$method]['action'], 'format' => 'xml'];
+        if ($method === 'deleteAllCredentials') {
+            $parameters['type'] = 0;
+        }
+
+        try {
+            $response = Http::withDigestAuth($device->username ?? 'admin', $device->password ?? '1234')
+                ->withoutRedirecting()
+                ->timeout(10)
+                ->get("{$baseUrl}/device.cgi/command", $parameters);
+
+            if ($response->status() >= 300 && $response->status() < 400) {
+                return ['success' => false, 'outcome_unknown' => true, 'code' => null,
+                    'message' => 'Device redirected the command without confirmation. Check device state before retrying.'];
+            }
+
+            // Destructive operations require an explicit device acknowledgement.
+            $confirmed = preg_match('/<Response-Code>\s*(\d+)\s*<\/Response-Code>/i', $response->body(), $matches);
+            if ($response->successful() && ! $confirmed) {
+                return ['success' => false, 'outcome_unknown' => true, 'code' => null,
+                    'message' => 'Device did not confirm the command. Check device state before retrying.'];
+            }
+
+            return $this->parseResponse($confirmed ? '<Response-Code>'.$matches[1].'</Response-Code>' : $response->body(), $response->status(), 'Device confirmed: '.MatrixMaintenance::COMMANDS[$method]['label'].'.');
+        } catch (\Exception $e) {
+            return ['success' => false, 'outcome_unknown' => true, 'code' => null,
+                'message' => 'Connection interrupted. Check device state before retrying.'];
+        }
+    }
+
+    /**
      * Sync time to Matrix device.
      */
     public function syncTime(Device $device, ?\Carbon\Carbon $dateTime = null): array

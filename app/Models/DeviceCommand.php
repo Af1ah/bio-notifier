@@ -66,6 +66,10 @@ class DeviceCommand extends Model
 
     public function retry(): void
     {
+        if (in_array($this->command_content, array_column(\App\Services\Attendance\MatrixMaintenance::COMMANDS, 'content'), true)
+            && ($this->outcome_unknown || $this->status === 'sent')) {
+            throw new \RuntimeException('The previous outcome is unknown. Check device state before retrying this maintenance command.');
+        }
         if ($this->device?->vendor === 'matrix' && $this->device?->connection_mode === 'remote'
             && ($this->outcome_unknown || $this->status === 'sent')
             && !preg_match('/^(INFO|CHECK|DATA QUERY)/', $this->command_content)) {

@@ -23,6 +23,7 @@ static SemaphoreHandle_t done;
 static esp_ip4_addr_t requested[2];
 static bool enabled[2];
 static atomic_bool direct[2];
+static atomic_int router_subnet = -1;
 
 static err_t output(struct netif *n, struct pbuf *packet)
 {
@@ -96,6 +97,8 @@ esp_err_t matrix_alias_configure(bool connected, esp_ip4_addr_t primary, const e
     // Called only by the serialized ESP event loop.
     if (!done) done = xSemaphoreCreateBinary();
     if (!done) return ESP_ERR_NO_MEM;
+    const unsigned char *bytes = (const unsigned char *)&primary.addr;
+    atomic_store(&router_subnet, connected && bytes[0] == 192 && bytes[1] == 168 ? bytes[2] : -1);
     for (unsigned i = 0; i < 2; i++) {
         requested[i] = addresses[i];
         atomic_store(&direct[i], connected && ((primary.addr & PP_HTONL(0xffffff00)) == (addresses[i].addr & PP_HTONL(0xffffff00))));
@@ -107,6 +110,8 @@ esp_err_t matrix_alias_configure(bool connected, esp_ip4_addr_t primary, const e
 }
 bool matrix_alias_ready(unsigned subnet)
 {
+    if ((int)subnet == atomic_load(&router_subnet)) return true;
+    if (subnet != 10 && subnet != 50) return false;
     unsigned i = subnet == 10 ? 0 : 1;
     return !atomic_load(&conflict) && (atomic_load(&direct[i]) || atomic_load(&aliases[i].ready));
 }

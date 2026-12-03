@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"crypto/subtle"
+	"crypto/tls"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
@@ -15,6 +16,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -325,6 +327,7 @@ func (g *gateway) serveAgent(w http.ResponseWriter, r *http.Request) {
 		Bridge                  string `json:"bridge_id"`
 	}
 	if e = ws.ReadJSON(&proof); e != nil || proof.Op != "auth" {
+		log.Print("Bridge authentication closed: missing or invalid auth frame")
 		ws.Close()
 		return
 	}
@@ -334,11 +337,14 @@ func (g *gateway) serveAgent(w http.ResponseWriter, r *http.Request) {
 	}
 	status, e := g.appCall("auth", map[string]string{"bridge_id": proof.Bridge, "nonce": nonce, "signature": proof.Signature}, &identity)
 	if e != nil || identity.BridgeID != proof.Bridge {
+		log.Printf("Bridge authentication declined: registry HTTP %d", status)
 		ws.SetWriteDeadline(time.Now().Add(5 * time.Second))
 		if status == 409 {
 			ws.WriteJSON(map[string]string{"op": "pending"})
 		} else if status == 403 {
 			ws.WriteJSON(map[string]string{"op": "rejected"})
+		} else {
+			ws.WriteJSON(map[string]any{"op": "unavailable", "registry_status": status})
 		}
 		ws.Close()
 		return
@@ -482,7 +488,7 @@ func (g *gateway) heartbeat(a *agent) {
 }
 func validTarget(t target) bool {
 	ip := net.ParseIP(t.IP)
-	return ip != nil && ip.To4() != nil && strings.HasPrefix(t.IP, "192.168.") && t.Port == 80 && t.BridgeID != "" && t.TenantID != "" && t.DeviceID != ""
+	return ip != nil && ip.To4() != nil && strings.HasPrefix(t.IP, "192.168.") && (t.Port == 80 || t.Port == 443) && t.BridgeID != "" && t.TenantID != "" && t.DeviceID != ""
 }
 func (g *gateway) getAgent(t target) (*agent, error) {
 	g.mu.Lock()
@@ -494,7 +500,7 @@ func (g *gateway) getAgent(t target) (*agent, error) {
 	return a, nil
 }
 func (g *gateway) endpoint(t target) (net.Listener, error) {
-	key := t.TenantID + ":" + t.DeviceID + ":" + t.BridgeID + ":" + t.IP
+	key := t.TenantID + ":" + t.DeviceID + ":" + t.BridgeID + ":" + t.IP + ":" + strconv.Itoa(t.Port)
 	if _, e := g.getAgent(t); e != nil {
 		return nil, e
 	}
@@ -614,7 +620,7 @@ func (g *gateway) web(w http.ResponseWriter, r *http.Request) {
 			if cookie, err := r.Cookie("__Host-biomatrix-bridge"); err == nil {
 				old := g.sessions[cookie.Value]
 				if old != nil && old.Used && old.Target.WebHost == host && time.Now().Before(old.Expires) {
-					if old.Target.BridgeID != s.Target.BridgeID || old.Target.TenantID != s.Target.TenantID || old.Target.DeviceID != s.Target.DeviceID || old.Target.IP != s.Target.IP {
+					if old.Target.BridgeID != s.Target.BridgeID || old.Target.TenantID != s.Target.TenantID || old.Target.DeviceID != s.Target.DeviceID || old.Target.IP != s.Target.IP || old.Target.Port != s.Target.Port {
 						g.mu.Unlock()
 						w.Header().Set("Cache-Control", "no-store")
 						http.Error(w, "Another Matrix device is active in this browser. Use a separate private browser window for this device. Close old Matrix tabs before opening a different device after the session expires.", 409)
@@ -650,9 +656,13 @@ func (g *gateway) web(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Bridge disconnected", 503)
 		return
 	}
-	origin, _ := url.Parse("http://" + l.Addr().String())
+	scheme := "http"
+	if session.Target.Port == 443 {
+		scheme = "https"
+	}
+	origin, _ := url.Parse(scheme + "://" + l.Addr().String())
 	proxy := httputil.NewSingleHostReverseProxy(origin)
-	proxy.Transport = &http.Transport{DisableKeepAlives: true, ResponseHeaderTimeout: 20 * time.Second}
+	proxy.Transport = &http.Transport{DisableKeepAlives: true, ResponseHeaderTimeout: 20 * time.Second, TLSHandshakeTimeout: 10 * time.Second, TLSClientConfig: &tls.Config{ServerName: session.Target.IP, MinVersion: tls.VersionTLS12}}
 	proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, e error) {
 		http.Error(w, "Device unavailable; operation outcome may be unknown.", 502)
 	}

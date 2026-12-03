@@ -29,6 +29,10 @@ func testGateway(t *testing.T) (*gateway, *httptest.Server) {
 			w.WriteHeader(403)
 			return
 		}
+		if v["bridge_id"] == "unavailable-bridge" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 		if v["bridge_id"] == "pending-bridge" {
 			writeJSON(w, 409, map[string]string{"status": "pending"})
 			return
@@ -433,5 +437,63 @@ func TestSharedHostLaunchPreventsSilentDeviceSwitch(t *testing.T) {
 	renewal := issue(1)
 	if launch(renewal, first).Code != 303 {
 		t.Fatal("same device renewal failed")
+	}
+}
+
+func TestRegistryFailureExplainedAndCannotForward(t *testing.T) {
+	g, server := testGateway(t)
+	ws, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http")+"/agent", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.Close()
+	ws.SetReadDeadline(time.Now().Add(3 * time.Second))
+	var challenge map[string]string
+	if err = ws.ReadJSON(&challenge); err != nil {
+		t.Fatal(err)
+	}
+	if err = ws.WriteJSON(map[string]string{"op": "auth", "bridge_id": "unavailable-bridge", "signature": "test-proof:" + challenge["nonce"]}); err != nil {
+		t.Fatal(err)
+	}
+	var result struct {
+		Op     string `json:"op"`
+		Status int    `json:"registry_status"`
+	}
+	if err = ws.ReadJSON(&result); err != nil || result.Op != "unavailable" || result.Status != 503 {
+		t.Fatalf("result %+v, error %v", result, err)
+	}
+	target := targetFor(1)
+	target.BridgeID = "unavailable-bridge"
+	if _, err = g.endpoint(target); err == nil {
+		t.Fatal("unavailable registry must not authorize forwarding")
+	}
+}
+
+func TestHTTPSPortPolicyAndSeparateTunnelEndpoints(t *testing.T) {
+	v := targetFor(1)
+	v.IP = "192.168.29.130"
+	v.Port = 443
+	if !validTarget(v) {
+		t.Fatal("HTTPS web target rejected")
+	}
+	v.Port = 22
+	if validTarget(v) {
+		t.Fatal("non-web port accepted")
+	}
+	g, server := testGateway(t)
+	ws := connectTestAgent(t, server, true)
+	defer ws.Close()
+	v.Port = 80
+	httpEndpoint, err := g.endpoint(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.Port = 443
+	httpsEndpoint, err := g.endpoint(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if httpEndpoint.Addr().String() == httpsEndpoint.Addr().String() {
+		t.Fatal("HTTP and HTTPS reused a cached endpoint")
 	}
 }

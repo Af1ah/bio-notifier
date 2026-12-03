@@ -29,12 +29,13 @@ class ProcessHikvisionCommand implements ShouldQueue
             tenancy()->initialize(Organisation::findOrFail($this->organisationId));
             $command = DeviceCommand::findOrFail($this->commandId);
             $device = $command->device;
+            $connection=app(\App\Services\Bridge\BridgeGateway::class)->connection($device);
             Hikvision::registerDevice('device_'.$device->id, [
-                'ip' => $device->ip_address,
-                'port' => $device->port ?? 80,
+                'ip' => $connection['ip'],
+                'port' => $connection['port'],
                 'username' => $device->username,
                 'password' => $device->password,
-                'protocol' => $device->protocol ?? 'http',
+                'protocol' => $connection['protocol'],
                 'timeout' => 30,
                 'verify_ssl' => false,
             ]);

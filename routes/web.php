@@ -139,6 +139,6 @@ Route::get('/{tenant}/bridge-device/{id}/open', function (\Illuminate\Http\Reque
     }
     abort_unless(auth()->check() && ((int)auth()->user()->privilege === 14 || auth()->user()->role === 'admin'), 403);
     $device = \App\Models\Device::findOrFail($id);
-    abort_unless($device->vendor === 'matrix' && $device->connection_mode === 'remote', 404);
+    abort_unless(in_array($device->vendor,['matrix','hikvision'],true) && $device->connection_mode === 'remote', 404);
     return redirect()->away(app(\App\Services\Bridge\BridgeGateway::class)->webUrl($device));
 })->middleware(['web', \App\Http\Middleware\InitializeTenancyByShortname::class])->whereNumber('id')->name('bridge.device.web');

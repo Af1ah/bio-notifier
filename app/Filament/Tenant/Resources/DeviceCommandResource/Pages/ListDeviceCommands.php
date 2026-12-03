@@ -5,6 +5,7 @@ namespace App\Filament\Tenant\Resources\DeviceCommandResource\Pages;
 use App\Filament\Tenant\Resources\DeviceCommandResource;
 use App\Models\Device;
 use App\Services\Attendance\DeviceCommandBuilder;
+use App\Services\Attendance\MatrixMaintenance;
 use Filament\Actions;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -32,10 +33,18 @@ class ListDeviceCommands extends ListRecords
                         })
                         ->required()
                         ->live()
-                        ->afterStateUpdated(fn (callable $set) => $set('command', null))
+                        ->afterStateUpdated(function (callable $set) {
+                            $set('command', null);
+                            $set('confirm', null);
+                        })
                         ->default(fn () => Device::count() === 1 ? Device::first()->id : null),
                     Select::make('command')
                         ->label('Select Command')
+                        ->afterStateUpdated(fn (callable $set) => $set('confirm', null))
+                        ->helperText(fn ($get) => isset(MatrixMaintenance::COMMANDS[$get('command')]) ? __(MatrixMaintenance::COMMANDS[$get('command')]['description']) : null)
+                        ->in(fn ($get) => ($device = Device::find($get('device_id'))) && $device->vendor === 'matrix'
+                            ? array_keys(MatrixMaintenance::deviceOptions())
+                            : null)
                         ->live()
                         ->options(function (callable $get) {
                             $deviceId = $get('device_id');
@@ -60,11 +69,7 @@ class ListDeviceCommands extends ListRecords
                                         'reboot' => 'Reboot Device',
                                     ];
                                 } elseif ($device && $device->vendor === 'matrix') {
-                                    return [
-                                        'info' => 'Get Device Info',
-                                        'checkConnection' => 'Check Connection',
-                                        'queryAllUsers' => 'Pull All Users (Counts)',
-                                    ];
+                                    return MatrixMaintenance::deviceOptions();
                                 }
                             }
 
@@ -81,12 +86,21 @@ class ListDeviceCommands extends ListRecords
                                 }
                             };
                         })
-                        ->hidden(fn ($get) => ! in_array($get('command'), ['clearAttendanceLogs', 'clearUsers', 'clearAllData', 'reboot'])),
+                        ->hidden(fn ($get) => ! in_array($get('command'), ['clearAttendanceLogs', 'clearUsers', 'clearAllData', 'reboot', 'deleteAllCredentials', 'resetSystemConfiguration'])),
                 ])
                 ->action(function (array $data) {
                     $device = Device::find($data['device_id']);
                     if (! $device) {
                         return;
+                    }
+
+                    if ($device->vendor === 'matrix') {
+                        abort_unless(array_key_exists($data['command'], MatrixMaintenance::deviceOptions()), 403);
+                    }
+
+                    if (MatrixMaintenance::requiresConfirmation($data['command'])) {
+                        MatrixMaintenance::authorize($device);
+                        abort_unless(($data['confirm'] ?? null) === 'CONFIRM', 422, 'Type CONFIRM to execute this command.');
                     }
 
                     $builder = app(DeviceCommandBuilder::class);

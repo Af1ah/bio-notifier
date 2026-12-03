@@ -8,9 +8,9 @@ class BridgeGateway {
         $tenant=tenant(); if (!$tenant) throw new \RuntimeException('Remote devices require an initialized tenant.');
         $bridge=SiteBridge::where('tenant_id',$tenant->getTenantKey())->whereNull('revoked_at')->find($device->site_bridge_id);
         if (!$bridge || !$bridge->public_key) throw new \RuntimeException('This device does not have an active paired bridge.');
-        $ip=(string)$device->ip_address; $port=(int)($device->port?:80);
-        if (!filter_var($ip,FILTER_VALIDATE_IP,FILTER_FLAG_IPV4) || !str_starts_with($ip,'192.168.') || $port!==80 || $device->vendor!=='matrix' || ($device->protocol?:'http')!=='http')
-            throw new \RuntimeException('Remote Matrix targets currently require an approved 192.168.x.x address on HTTP port 80.');
+        $ip=(string)$device->ip_address; $protocol=strtolower($device->protocol?:'http'); $port=(int)($device->port?:($protocol==='https'?443:80));
+        if (!filter_var($ip,FILTER_VALIDATE_IP,FILTER_FLAG_IPV4) || !str_starts_with($ip,'192.168.') || (int)substr(strrchr($ip,'.'),1)<1 || (int)substr(strrchr($ip,'.'),1)>254 || !in_array($device->vendor,['matrix','hikvision'],true) || !in_array([$protocol,$port],[['http',80],['https',443]],true))
+            throw new \RuntimeException('Remote web targets require an approved Matrix/Hikvision device at 192.168.x.x on HTTP 80 or HTTPS 443.');
         if (Device::where('site_bridge_id',$bridge->id)->where('connection_mode','remote')->where('id','!=',$device->getKey()??0)->count()>=config('bridge.max_devices')) throw new \RuntimeException('Site device limit exceeded.');
         return ['bridge_id'=>$bridge->id,'tenant_id'=>(string)$tenant->getTenantKey(),'device_id'=>(string)$device->id,'ip'=>$ip,'port'=>$port];
     }
@@ -18,7 +18,13 @@ class BridgeGateway {
         $result=$this->call('endpoint',$this->approvedTarget($device));
         $port=(int)($result['port']??0);
         if ($port<1024 || $port>65535) throw new \RuntimeException('Invalid private bridge endpoint.');
-        return 'http://127.0.0.1:'.$port;
+        return (strtolower($device->protocol?:'http')==='https'?'https':'http').'://127.0.0.1:'.$port;
+    }
+    public function connection(Device $device): array {
+        if ($device->connection_mode!=='remote') return ['ip'=>$device->ip_address,'port'=>$device->port?:($device->protocol==='https'?443:80),'protocol'=>$device->protocol?:'http'];
+        $url=parse_url($this->endpoint($device));
+        if (($url['host']??'')!=='127.0.0.1' || !isset($url['port']) || !in_array($url['scheme']??'', ['http','https'],true)) throw new \RuntimeException('Invalid private bridge connection.');
+        return ['ip'=>'127.0.0.1','port'=>(int)$url['port'],'protocol'=>$url['scheme']];
     }
     public function webUrl(Device $device): string {
         $target=$this->approvedTarget($device);

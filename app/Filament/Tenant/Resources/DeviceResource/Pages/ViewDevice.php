@@ -13,6 +13,7 @@ class ViewDevice extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            \App\Filament\Tenant\Resources\DeviceResource\Actions\MatrixMaintenanceAction::make(),
             Actions\Action::make('unlockDoor')
                 ->label('Unlock Door')
                 ->icon('heroicon-o-lock-open')
