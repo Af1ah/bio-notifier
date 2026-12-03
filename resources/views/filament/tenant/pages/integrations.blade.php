@@ -5,6 +5,10 @@
         $status = ! $summary['hostname'] ? 'not_connected' : ($paused ? 'paused' : ($summary['enabled'] ? 'enabled' : 'disabled'));
     @endphp
 
+    @if ($summary['gateway_unavailable'] ?? false)
+        <p role="alert" class="text-sm text-danger-600">{{ __('organisation-settings.frappe_gateway_unavailable') }}</p>
+    @endif
+
     <x-filament::section :heading="__('organisation-settings.frappe')" icon="heroicon-o-puzzle-piece">
         <div class="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
             <div class="min-w-0 space-y-3">

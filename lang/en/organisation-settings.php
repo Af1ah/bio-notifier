@@ -1,6 +1,10 @@
 <?php
 
 return [
+    'frappe_gateway_history_more' => 'Run the same date range again to continue with the next 250 punches.',
+    'frappe_gateway_unavailable' => 'Frappe status is unavailable. Check the organisation’s gateway connection.',
+    'frappe_gateway_save_failed' => 'The gateway could not save this connection. Check the credentials. Existing gateway connections cannot change hostname in place.',
+
     'overview' => 'Organisation settings',
     'save_settings' => 'Save settings',
     'ebio' => 'eBio setup',

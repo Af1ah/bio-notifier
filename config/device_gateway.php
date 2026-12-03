@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'frappe_organisations' => array_values(array_filter(array_map('trim', explode(',', (string) env('FRAPPE_GATEWAY_ORGANISATIONS', ''))))),
     // Exact firmware/profile and binding capabilities still gate every access command.
     'access_groups_enabled' => (bool) env('DEVICE_ACCESS_GROUPS_ENABLED', true),
     // Expiration is independent from daily periods; exact firmware and binding checks apply.

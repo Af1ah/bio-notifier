@@ -38,6 +38,7 @@ final class GatewayEventController extends Controller
             'kind' => ['required', 'in:attendance,users,biometrics,biometric_photos,heartbeat,device_info,command_result,access_groups,access_periods'],
             'source_ip' => ['nullable', 'ip'],
             'received_at' => ['required', 'date'],
+            'frappe_managed' => ['exclude_unless:kind,attendance', 'sometimes', 'boolean'],
             'punches' => ['required_if:kind,attendance', 'array', 'min:1', 'max:1000'],
             'punches.*' => ['array:pin,at,status,verify,work_code'],
             'punches.*.pin' => ['required', 'string', 'max:64'],

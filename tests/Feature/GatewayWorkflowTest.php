@@ -24,6 +24,7 @@ use App\Models\Device;
 use App\Models\DeviceAccessSetting;
 use App\Models\DeviceCommand;
 use App\Models\DeviceRosterEntry;
+use App\Models\FrappeSetting;
 use App\Models\GatewayBindingVersion;
 use App\Models\GatewayCommandSubmission;
 use App\Models\GatewayConnection;
@@ -616,6 +617,32 @@ class GatewayWorkflowTest extends TestCase
         $this->assertSame(0, AttendanceLog::count());
         $this->assertSame(0, DB::table('gateway_applied_receipts')->count());
         tenancy()->end();
+    }
+
+    public function test_frappe_delivery_owner_is_preserved_across_gateway_receipts(): void
+    {
+        [$organisation] = $this->company('FRAPPE01');
+        $organisation->run(fn () => FrappeSetting::create([
+            'id' => 1, 'hostname' => 'hr.example.test', 'api_key' => 'examplekey',
+            'api_secret' => 'examplesecret', 'enabled' => true,
+        ]));
+
+        $direct = $this->event('FRAPPE01') + ['frappe_managed' => true];
+        $legacy = $this->event('FRAPPE01');
+        $legacy['punches'][0]['at'] = '2026-10-03T10:00:00+05:30';
+        foreach ([$direct, $legacy] as $event) {
+            $this->deliver($event)->assertAccepted();
+            (new ApplyGatewayReceipt($event['id']))->handle(app(ReceiptApplier::class));
+        }
+
+        $organisation->run(function () {
+            $this->assertSame(2, AttendanceLog::count());
+            $this->assertSame(1, DB::table('frappe_checkin_deliveries')->count());
+            $this->assertSame(
+                AttendanceLog::orderByDesc('punched_at')->firstOrFail()->id,
+                DB::table('frappe_checkin_deliveries')->value('attendance_log_id'),
+            );
+        });
     }
 
     public function test_replay_after_tenant_commit_and_duplicate_upload_do_not_repeat_punch_effects(): void

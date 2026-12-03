@@ -118,7 +118,9 @@ final class ReceiptApplier
                         }
                     }
                 }
-                FrappeCheckins::record(...$frappeLogIds);
+                if (! ($payload['frappe_managed'] ?? false)) {
+                    FrappeCheckins::record(...$frappeLogIds);
+                }
                 foreach (array_chunk($evidence, 500) as $rows) {
                     DB::table('gateway_attendance_evidence')->insert($rows);
                 }
