@@ -155,10 +155,6 @@ Leave policy revision dates select which policy applies on the work/leave date. 
 
 A regular credit lot also remains subject to the applicable caps and carry rules. Policy changes and historic balances should be checked against the individual lot ledger. See [leave settings](../client/leave-settings.md), [leave implementation](leave-system.md) and [carry-forward detail](../leave-carry-forward-plan.md).
 
-### Optional Go attendance helper
-
-`ATTENDANCE_INTERVAL_BINARY` points PHP at a trusted executable built from the local Go module. It merges overlapping/touching intervals for large sets of 256–8,192 pairs. It receives only whole-second timestamps through stdin and returns endpoint indexes. The merged pairs can include device, approved ESS and manual attendance intervals. PHP retains the original work-date boundaries, break and leave rules, overtime calculations, approvals, audit history and payroll safeguards. Smaller workloads and helper failures use PHP. The helper is off by default and requires no database migration. The isolated 1,024-interval benchmark measured roughly 84 ms in PHP and 19 ms via Go for merging alone. See [build and configuration](../../tools/attendance-intervals/README.md).
-
 ## Frappe HR integration
 
 Bio-Notifier sends `POST /api/method/hrms.hr.doctype.employee_checkin.employee_checkin.add_log_based_on_employee_field` to the configured HTTPS Frappe site with `Authorization: token <api_key>:<api_secret>`. The connection check calls `GET /api/method/frappe.auth.get_logged_user`.

@@ -326,10 +326,6 @@ class AttendanceCalculationService
 
     private function mergeIntervals(array $intervals): array
     {
-        if ((config('attendance.gateway_connection_id') || config('attendance.interval_binary')) && ($merged = app(GoAttendanceIntervals::class)->merge($intervals)) !== null) {
-            return $merged;
-        }
-
         $result = [];
         foreach (collect($intervals)->sortBy(fn ($v) => TenantTimezone::parse($v[0])->timestamp) as [$start,$end]) {
             $start = TenantTimezone::parse($start);
