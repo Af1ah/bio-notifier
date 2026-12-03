@@ -2,14 +2,49 @@
 
 namespace Tests\Feature;
 
+use App\Models\GatewayConnection;
 use App\Services\Attendance\AttendanceCalculationService;
 use App\Services\Attendance\GoAttendanceIntervals;
 use Carbon\Carbon;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
 use Tests\TestCase;
 
 class GoAttendanceIntervalsTest extends TestCase
 {
+    use RefreshDatabase;
+
+    public function test_recalculation_uses_the_gateway_and_falls_back_when_it_is_busy(): void
+    {
+        [$merge, $intervals] = $this->fixture();
+        config(['attendance.gateway_connection_id' => null, 'attendance.interval_binary' => null]);
+        $expected = $merge($intervals);
+        $origin = 'https://gateway.example.test';
+        $token = str_repeat('a', 32);
+        $connection = GatewayConnection::create([
+            'name' => 'Attendance',
+            'management_url' => $origin,
+            'management_token' => $token,
+            'events_token' => str_repeat('b', 32),
+            'enabled' => true,
+        ]);
+        config(['attendance.gateway_connection_id' => $connection->id, 'device_gateway.allowed_origins' => [$origin]]);
+        Http::fake([
+            $origin.'/v1/attendance/intervals/merge' => Http::sequence()
+                ->push(['intervals' => [[302, 1], [2, 2]]])
+                ->pushStatus(429),
+        ]);
+
+        $this->assertEquals($expected, app(GoAttendanceIntervals::class)->merge($intervals));
+        $this->assertEquals($expected, $merge($intervals));
+        Http::assertSentCount(2);
+        Http::assertSent(fn (Request $request) => $request->hasHeader('Authorization', 'Bearer '.$token)
+            && array_keys($request->data()) === ['intervals']
+            && count($request['intervals']) === 303);
+    }
+
     public function test_dense_mixed_intervals_match_php_when_helper_is_enabled(): void
     {
         $binary = config('attendance.interval_binary');

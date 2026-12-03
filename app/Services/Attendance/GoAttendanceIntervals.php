@@ -2,6 +2,8 @@
 
 namespace App\Services\Attendance;
 
+use App\Models\GatewayConnection;
+use App\Services\Devices\Gateway\GatewayClient;
 use DateTimeInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Process;
@@ -10,13 +12,7 @@ final class GoAttendanceIntervals
 {
     public function merge(array $intervals): ?array
     {
-        $binary = config('attendance.interval_binary');
-        if (! is_string($binary) || $binary === '' || count($intervals) < 256 || count($intervals) > 8192) {
-            return null;
-        }
-
-        $binary = realpath($binary);
-        if ($binary === false || ! is_file($binary) || ! is_executable($binary)) {
+        if (count($intervals) < 256 || count($intervals) > 8192) {
             return null;
         }
 
@@ -36,14 +32,10 @@ final class GoAttendanceIntervals
         }
 
         try {
-            $process = Process::input(json_encode($input, JSON_THROW_ON_ERROR))
-                ->env(['GOMAXPROCS' => '1'])
-                ->timeout(1)
-                ->run([$binary]);
-            if ($process->failed() || strlen($process->output()) > 131072) {
-                return null;
-            }
-            $indexes = json_decode($process->output(), true, 8, JSON_THROW_ON_ERROR);
+            $connectionId = config('attendance.gateway_connection_id');
+            $indexes = (is_string($connectionId) || is_int($connectionId)) && (string) $connectionId !== ''
+                ? $this->gateway((string) $connectionId, $input)
+                : $this->local($input);
         } catch (\Throwable) {
             return null;
         }
@@ -69,5 +61,37 @@ final class GoAttendanceIntervals
         }
 
         return $merged ?: null;
+    }
+
+    private function gateway(string $connectionId, array $input): ?array
+    {
+        $connection = GatewayConnection::query()->find($connectionId);
+        if (! $connection) {
+            return null;
+        }
+
+        $result = app(GatewayClient::class)->call($connection, 'POST', '/v1/attendance/intervals/merge', ['intervals' => $input], timeout: 1);
+
+        return is_array($result['intervals'] ?? null) ? $result['intervals'] : null;
+    }
+
+    private function local(array $input): ?array
+    {
+        $binary = config('attendance.interval_binary');
+        $binary = is_string($binary) && $binary !== '' ? realpath($binary) : false;
+        if ($binary === false || ! is_file($binary) || ! is_executable($binary)) {
+            return null;
+        }
+
+        $process = Process::input(json_encode($input, JSON_THROW_ON_ERROR))
+            ->env(['GOMAXPROCS' => '1'])
+            ->timeout(1)
+            ->run([$binary]);
+        if ($process->failed() || strlen($process->output()) > 131072) {
+            return null;
+        }
+        $result = json_decode($process->output(), true, 8, JSON_THROW_ON_ERROR);
+
+        return is_array($result) ? $result : null;
     }
 }

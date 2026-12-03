@@ -326,7 +326,7 @@ class AttendanceCalculationService
 
     private function mergeIntervals(array $intervals): array
     {
-        if (config('attendance.interval_binary') && ($merged = app(GoAttendanceIntervals::class)->merge($intervals)) !== null) {
+        if ((config('attendance.gateway_connection_id') || config('attendance.interval_binary')) && ($merged = app(GoAttendanceIntervals::class)->merge($intervals)) !== null) {
             return $merged;
         }
 
