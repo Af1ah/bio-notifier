@@ -11,9 +11,13 @@ final class PanelPwa
     public static function configure(Panel $panel, string $path = 'admin'): Panel
     {
         return $panel
+            ->brandLogo(fn () => view('filament.support.brand-logo', ['theme' => 'light', 'company' => tenant()?->name]))
+            ->darkModeBrandLogo(fn () => view('filament.support.brand-logo', ['theme' => 'dark', 'company' => tenant()?->name]))
+            ->brandLogoHeight($path === 'master' ? '2.5rem' : '3.5rem')
+            ->favicon(asset('brand/favicon.svg'))
             ->renderHook(
                 PanelsRenderHook::HEAD_START,
-                fn (): HtmlString => new HtmlString('<link rel="manifest" href="/manifest.json?v=4&start_url='.urlencode($path === 'master' ? '/master' : '/'.(tenant('shortname') ?? 'tenant').'/'.$path).'"><meta name="theme-color" content="#f59e0b"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="apple-touch-icon" href="/icon-192-v3.png">')
+                fn (): HtmlString => new HtmlString('<link rel="manifest" href="/manifest.json?v=5&start_url='.urlencode($path === 'master' ? '/master' : '/'.(tenant('shortname') ?? 'tenant').'/'.$path).'"><meta name="theme-color" content="#111111"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><link rel="icon" sizes="any" href="/favicon.ico?v=5"><link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">')
             )
             ->renderHook(
                 PanelsRenderHook::BODY_END,
@@ -21,7 +25,7 @@ final class PanelPwa
                     if ("serviceWorker" in navigator) {
                         window.addEventListener("load", async function() {
                             try {
-                                const registration = await navigator.serviceWorker.register("/sw.js?v=4");
+                                const registration = await navigator.serviceWorker.register("/sw.js?v=5");
                                 
                                 if (registration.waiting) {
                                     document.dispatchEvent(new CustomEvent("pwa-update-available", { detail: registration }));

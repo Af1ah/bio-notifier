@@ -3,7 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Offline | BIO-Notifier</title>
+    <title>Offline | BioNotifier</title>
+    <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
     <style>
         body {
             font-family: system-ui, -apple-system, sans-serif;
@@ -34,8 +36,8 @@
             line-height: 1.5;
         }
         button {
-            background-color: #f59e0b;
-            color: white;
+            background-color: #ffba69;
+            color: #111111;
             border: none;
             padding: 0.75rem 1.5rem;
             font-size: 1rem;
@@ -44,22 +46,24 @@
             transition: background-color 0.2s;
         }
         button:hover {
-            background-color: #d97706;
+            background-color: #ffc78b;
         }
-        svg {
-            width: 64px;
-            height: 64px;
+        .brand-icon {
+            width: 80px;
+            height: 80px;
+            border-radius: 18px;
             margin-bottom: 1rem;
-            color: #9ca3af;
+        }
+        @media (prefers-color-scheme: dark) {
+            body { background: #111111; color: #ffffff; }
+            .container { background: #1d1d1d; }
+            p { color: #d1d5db; }
         }
     </style>
 </head>
 <body>
     <div class="container">
-        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3.055 11H5a2 2 0 012 2v1a2 2 0 002 2 2 2 0 012 2v2.945M8 3.935V5.5A2.5 2.5 0 0010.5 8h.5a2 2 0 012 2 2 2 0 104 0 2 2 0 012-2h1.064M15 20.488V18a2 2 0 012-2h3.064M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 3l18 18" />
-        </svg>
+        <img class="brand-icon" src="/brand/icon-192.png" width="80" height="80" alt="BioNotifier">
         <h1>You're Offline</h1>
         <p>It seems you've lost your internet connection. Please check your network and try again.</p>
         <button onclick="window.location.reload()">Retry Connection</button>

@@ -17,31 +17,17 @@ Route::get('/', function () {
 
 Route::get('/manifest.json', function () {
     return response()->json([
-        'name' => 'BIO-Notifier',
-        'short_name' => 'BIO-Notifier',
+        'name' => 'BioNotifier',
+        'short_name' => 'BioNotifier',
         'description' => 'Biometric Attendance & Notification System',
         'start_url' => request()->query('start_url', '/'),
         'display' => 'standalone',
-        'background_color' => '#ffffff',
-        'theme_color' => '#f59e0b',
+        'background_color' => '#111111',
+        'theme_color' => '#111111',
         'icons' => [
-            [
-                'src' => '/icon-v2.svg',
-                'sizes' => 'any',
-                'type' => 'image/svg+xml',
-            ],
-            [
-                'src' => '/icon-512-v3.png',
-                'sizes' => '512x512',
-                'type' => 'image/png',
-                'purpose' => 'any maskable',
-            ],
-            [
-                'src' => '/icon-192-v3.png',
-                'sizes' => '192x192',
-                'type' => 'image/png',
-                'purpose' => 'any maskable',
-            ],
+            ['src' => '/brand/icon-192.png', 'sizes' => '192x192', 'type' => 'image/png', 'purpose' => 'any'],
+            ['src' => '/brand/icon-512.png', 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any'],
+            ['src' => '/brand/maskable-512.png', 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'maskable'],
         ],
     ]);
 });

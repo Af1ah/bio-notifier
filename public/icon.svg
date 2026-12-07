@@ -1,5 +1,3 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#f59e0b"/>
-  <path d="M256 128C185.3 128 128 185.3 128 256C128 326.7 185.3 384 256 384C326.7 384 384 326.7 384 256C384 185.3 326.7 128 256 128ZM256 352C203 352 160 309 160 256C160 203 203 160 256 160C309 160 352 203 352 256C352 309 309 352 256 352Z" fill="#ffffff"/>
-  <path d="M256 224C238.3 224 224 238.3 224 256C224 273.7 238.3 288 256 288C273.7 288 288 273.7 288 256C288 238.3 273.7 224 256 224Z" fill="#ffffff"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" role="img"><title>BioNotifier favicon</title><g transform="translate(0 0) scale(0.2)"><path fill="#111111" d="M37 0h86c25 0 37 12 37 37v86c0 25-12 37-37 37H37c-25 0-37-12-37-37V37C0 12 12 0 37 0Z"/><path d="M39 115V66a43 43 0 0 1 86 0M63 124V66a19 19 0 0 1 38 0" fill="none" stroke="#FFFFFF" stroke-width="15" stroke-linecap="round"/>
+    <path d="M114 89v26m-13-10 13 13 13-13" fill="none" stroke="#FFBA69" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="114" cy="138" r="7" fill="#FFFFFF"/></g></svg>

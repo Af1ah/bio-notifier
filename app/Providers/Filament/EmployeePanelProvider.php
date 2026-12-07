@@ -31,7 +31,7 @@ class EmployeePanelProvider extends PanelProvider
     {
         $panel = TenantPanel::make()->id('employee')->path('{tenant}/ess')->authGuard('employee')->login(Login::class)
             ->brandName(fn () => tenant()?->name ?? 'BIO-Notifier')
-            ->favicon(asset('icon-192-v3.png'))->colors(['primary' => PanelTheme::PRIMARY])
+            ->colors(['primary' => PanelTheme::PRIMARY])
             ->renderHook(PanelsRenderHook::HEAD_END, fn () => new HtmlString('<link rel="stylesheet" href="'.e(asset('css/portal-ui.css')).'">'))
             ->renderHook(PanelsRenderHook::BODY_END, fn () => view('filament.employee.mobile-navigation'))
             ->pages([Pages\Dashboard::class, Pages\Calendar::class, Pages\Attendance::class, Pages\LeaveRequests::class, Pages\SalarySlips::class,

@@ -66,7 +66,6 @@ class TenantPanelProvider extends PanelProvider
                     ->extraAttributes(['id' => 'pwa-install-menu-item', 'style' => 'display: none', 'x-on:click.prevent' => 'window.pwaInstall && window.pwaInstall()']),
             ])
             ->brandName(fn () => tenant()?->name ?? 'BIO-Notifier')
-            ->favicon(asset('icon-192-v3.png'))
             ->colors([
                 'primary' => PanelTheme::PRIMARY,
             ])

@@ -33,7 +33,6 @@ class MasterPanelProvider extends PanelProvider
             ->multiFactorAuthentication([
                 AppAuthentication::make()->recoverable(),
             ])
-            ->favicon(asset('icon-192-v3.png'))
             ->colors([
                 'primary' => Color::Amber,
             ])
