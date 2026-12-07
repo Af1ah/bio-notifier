@@ -89,13 +89,13 @@ After a reversal, review the corrected work and use Award leave/payment again if
 
 ## Review balances and opening adjustments
 
-Open **Payroll → Leave Balances**. In Filters, select the leave type and balance date. Branch and department filters narrow the employees displayed.
+Open **Payroll → Leave Balances**. In Filters, select the leave type and date. The table heading shows your selection. Branch and department filters narrow the employees displayed.
 
 | Balance column | Meaning |
 | --- | --- |
 | Available days | Eligible unspent credit that can cover leave on the selected date, after reservations and expiry checks. |
 | Carried days | Remaining eligible regular entitlement whose grant period has ended. Current-year annual entitlement is not carried merely because a new month begins. |
-| Reserved days | Credit held by pending requests. |
+| Held for requests | Credit reserved by pending leave requests. |
 | Consumed days | Credit consumed by approved requests. |
 | Expiring soon days | Eligible unspent credit expiring within the company's warning window. |
 
@@ -103,11 +103,11 @@ The selected date determines credit eligibility. Existing reservations and consu
 
 Choose **History** to see credit sources, availability/expiry dates and grant, reservation, consumption, release, expiry or correction records.
 
-### Add reviewed balance
+### Adjust → Credit days
 
 Use this for a verified opening balance or positive correction. Select the category, number of days, availability date, expiry date and reason. Enter days in half-day steps. Check whether regular grants have already been issued so the opening amount does not duplicate entitlement.
 
-### Reduce reviewed balance
+### Adjust → Deduct days
 
 Select the credit, the days to remove and a reason. The reduction must fit the free credit; it cannot take away reserved or consumed leave. Compensatory credits are handled with Reverse reward on the attendance row instead. The original granted amount remains in history alongside the correction.
 

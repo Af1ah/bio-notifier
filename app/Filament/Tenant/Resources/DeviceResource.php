@@ -5,8 +5,10 @@ namespace App\Filament\Tenant\Resources;
 use App\Filament\Tenant\Resources\DeviceResource\Pages;
 use App\Filament\Tenant\Resources\DeviceResource\RelationManagers;
 use App\Models\Device;
+use App\Models\DeviceLocation;
 use App\Services\Devices\DeviceCommandService;
 use App\Services\Devices\DeviceIntegration;
+use App\Services\Devices\DeviceLocationMembership;
 use App\Services\Devices\DeviceProfilePolicy;
 use App\Services\Devices\Gateway\GatewayCommands;
 use App\Services\Devices\TenantDeviceRegistration;
@@ -88,9 +90,18 @@ class DeviceResource extends Resource
                         ->label('Device name')
                         ->required()
                         ->maxLength(255),
+                    Select::make('device_location_id')
+                        ->label('Location')
+                        ->options(fn (): array => DeviceLocation::orderBy('name')->pluck('name', 'id')->all())
+                        ->searchable()
+                        ->placeholder('Unassigned')
+                        ->uuid()
+                        ->exists(DeviceLocation::class, 'id')
+                        ->visible(fn (): bool => tenant()?->device_integration === DeviceIntegration::GATEWAY),
                     TextInput::make('options.location')
                         ->label('Location')
-                        ->maxLength(255),
+                        ->maxLength(255)
+                        ->visible(fn (): bool => tenant()?->device_integration !== DeviceIntegration::GATEWAY),
                     Select::make('options.direction')
                         ->label('Direction')->options(Device::DIRECTION_OPTIONS)->default('DEVICE')->required()
                         ->afterStateHydrated(fn ($component, $state) => $component->state($state ?: 'DEVICE'))
@@ -125,8 +136,17 @@ class DeviceResource extends Resource
             TextEntry::make('status')->label('Connection')->getStateUsing(fn (Device $record) => $record->isOnline() ? 'Connected' : ($record->last_activity_at ? 'Offline' : 'Waiting for connection')),
             TextEntry::make('ip_address')->label('Device IP address')->placeholder('Not recorded'),
             TextEntry::make('model')->label('Model')->placeholder('Not received yet'),
+            TextEntry::make('device_location')
+                ->label('Device location')
+                ->state(function (Device $record): ?string {
+                    $id = app(DeviceLocationMembership::class)->locationId($record);
+
+                    return $id ? DeviceLocation::find($id)?->name : null;
+                })
+                ->placeholder('Unassigned')
+                ->visible(fn (): bool => tenant()?->device_integration === DeviceIntegration::GATEWAY),
             TextEntry::make('options.location')
-                ->label('Location'),
+                ->label('Location note'),
             TextEntry::make('verification_formats')
                 ->label('Supported verification methods')
                 ->state(fn (Device $record): string => collect($record->verificationFormats())
@@ -297,6 +317,17 @@ class DeviceResource extends Resource
             ->authorize(fn (): bool => tenant()?->device_integration === DeviceIntegration::GATEWAY && auth('web')->user()?->canManageDevices())
             ->modalHeading('Connect your device')->modalSubmitAction(false)->modalCancelActionLabel('Done')
             ->modalContent(fn (Device $record) => view('filament.tenant.devices.connection-setup', app(TenantDeviceRegistration::class)->setup($record)))];
+        $actions[] = Action::make('assignDeviceLocation')->label('Assign device location')
+            ->visible(fn (): bool => tenant()?->device_integration === DeviceIntegration::GATEWAY)
+            ->authorize(fn (): bool => tenant()?->device_integration === DeviceIntegration::GATEWAY
+                && auth('web')->user()?->has_login && auth('web')->user()?->canManageDevices())
+            ->fillForm(fn (Device $record): array => ['location' => app(DeviceLocationMembership::class)->locationId($record)])
+            ->schema([
+                Select::make('location')->label('Device location')
+                    ->options(fn (): array => DeviceLocation::orderBy('name')->pluck('name', 'id')->all())
+                    ->searchable()->placeholder('Unassigned'),
+            ])
+            ->action(fn (Device $record, array $data) => app(DeviceLocationMembership::class)->assign($record, $data['location'] ?? null));
         $actions[] = Action::make('repairConnection')->label('Repair connection')->icon('heroicon-o-arrow-path')
             ->visible(fn (Device $record): bool => app(TenantDeviceRegistration::class)->canRepair($record))
             ->authorize(fn (): bool => tenant()?->device_integration === DeviceIntegration::GATEWAY && auth('web')->user()?->canManageDevices())

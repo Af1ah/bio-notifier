@@ -3,6 +3,7 @@
 namespace App\Services\Devices\Gateway;
 
 use App\Models\Device;
+use App\Models\DeviceLocation;
 use App\Models\GatewayBindingVersion;
 use App\Models\GatewayConnection;
 use App\Models\GatewayDeviceBinding;
@@ -19,6 +20,9 @@ final class ProvisionGatewayBinding
         abort_if($existing && $existing->organisation_id !== $organisation->id, 409, 'Device reassignment requires an audited drain.');
         try {
             tenancy()->initialize($organisation);
+            if (isset($data['device_location_id'])) {
+                DeviceLocation::query()->findOrFail($data['device_location_id']);
+            }
             abort_if(Device::onlyTrashed()->where('serial_number', $data['serial'])->exists(), 409, 'This device has been removed. Restore it explicitly before reconnecting.');
             $device = Device::firstOrCreate(['serial_number' => $data['serial']], ['name' => $data['device_name'], 'status' => 'unknown']);
         } finally {
@@ -30,6 +34,10 @@ final class ProvisionGatewayBinding
             'serial' => $data['serial'], 'source_cidr' => $data['source_cidr'], 'timezone' => $data['timezone'],
             'capabilities' => array_values($data['capabilities']), 'enabled' => (bool) $data['enabled'],
         ];
+        if (isset($data['device_location_id']) && $existing?->device_location_id !== $data['device_location_id']) {
+            $values['device_location_id'] = $data['device_location_id'];
+            $values['location_cross_sync'] = false;
+        }
         if ($existing) {
             // A failed mirror update is retried with the same immutable version.
             abort_unless($existing->synced_at || $existing->last_error === 'binding_sync_failed', 409, 'This device is still being connected. Try again shortly.');
@@ -60,7 +68,9 @@ final class ProvisionGatewayBinding
                 'serial' => $binding->serial, 'organisation_id' => $binding->organisation_id,
                 'device_id' => $binding->device_id, 'version' => $binding->version, 'enabled' => $binding->enabled,
                 'source_cidr' => $binding->source_cidr, 'timezone' => $binding->timezone, 'capabilities' => $binding->capabilities,
-            ]);
+            ] + ($binding->device_location_id ? [
+                'device_location_id' => $binding->device_location_id, 'location_cross_sync' => $binding->location_cross_sync,
+            ] : []));
             if (($result['accepted'] ?? false) !== true) {
                 throw new \RuntimeException('Invalid binding acceptance.');
             }

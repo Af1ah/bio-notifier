@@ -4,6 +4,7 @@ namespace App\Filament\Tenant\Resources\DeviceResource\Pages;
 
 use App\Filament\Tenant\Resources\DeviceResource;
 use App\Models\Device;
+use App\Models\DeviceLocation;
 use App\Services\Devices\DeviceCommandService;
 use App\Services\Devices\DeviceIntegration;
 use App\Services\Devices\Gateway\GatewayCommands;
@@ -39,7 +40,9 @@ class ListDevices extends ListRecords
                     TextInput::make('name')->label('Device name')->required()->maxLength(255),
                     TextInput::make('serial_number')->label('Serial number')->required()->regex('/^[A-Za-z0-9_-]{1,64}$/')->helperText('Find this in the device’s information menu. Registration connects automatically after you add the device.'),
                     TextInput::make('device_ip')->label('Device IP address')->ip()->helperText('Optional: the device’s local network address, kept for reference.'),
-                    TextInput::make('location')->label('Location')->maxLength(255),
+                    Select::make('device_location_id')->label('Device location')
+                        ->options(fn (): array => DeviceLocation::orderBy('name')->pluck('name', 'id')->all())
+                        ->searchable()->placeholder('Unassigned'),
                     Select::make('direction')->label('Direction')->options(Device::DIRECTION_OPTIONS)->default('DEVICE')->required()->helperText('Classifies new punches without changing raw device records. Terminal punch-state changes depend on its firmware.'),
                     Select::make('timezone')->label('Device time zone')->helperText('Choose the timezone where this device is installed. Time sync uses this zone, even when the company is in another country.')->options(array_combine(timezone_identifiers_list(), timezone_identifiers_list()))->searchable()->default(fn () => TenantTimezone::get())->required(),
                 ])

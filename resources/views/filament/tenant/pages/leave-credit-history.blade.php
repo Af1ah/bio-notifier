@@ -4,7 +4,12 @@
 @endisset
 @forelse ($lots as $lot)
     <section class="rounded-lg border p-3">
-        <p><strong>{{ ucfirst($lot->source_kind) }}: {{ $lot->granted_half_units / 2 }} days</strong></p>
+        <p><strong>{{ match ($lot->source_kind) {
+            'entitlement' => 'Policy grant',
+            'opening' => 'Manual credit',
+            'compensatory' => 'Compensatory leave',
+            default => str($lot->source_kind)->headline(),
+        } }}: {{ $lot->granted_half_units / 2 }} days</strong></p>
         <p>Available {{ $lot->available_on->format('d M Y') }} · expires {{ $lot->expires_on->format('d M Y') }}</p>
         <table class="w-full text-sm"><thead><tr><th>Date</th><th>Action</th><th>Days</th><th>Reason</th></tr></thead>
         <tbody>@foreach ($lot->entries as $entry)

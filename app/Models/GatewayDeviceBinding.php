@@ -15,6 +15,6 @@ class GatewayDeviceBinding extends Model
 
     protected function casts(): array
     {
-        return ['capabilities' => 'array', 'enabled' => 'boolean', 'synced_at' => 'datetime'];
+        return ['capabilities' => 'array', 'enabled' => 'boolean', 'location_cross_sync' => 'boolean', 'synced_at' => 'datetime'];
     }
 }

@@ -4,6 +4,7 @@ namespace App\Services\Devices;
 
 use App\Jobs\Gateway\SyncGatewayBinding;
 use App\Models\Device;
+use App\Models\DeviceLocation;
 use App\Models\GatewayConnection;
 use App\Models\GatewayDeviceBinding;
 use App\Models\Organisation;
@@ -27,6 +28,7 @@ final class TenantDeviceRegistration
             'name' => ['required', 'string', 'max:255'],
             'device_ip' => ['nullable', 'ip'],
             'location' => ['nullable', 'string', 'max:255'],
+            'device_location_id' => ['nullable', 'uuid', Rule::exists(DeviceLocation::class, 'id')],
             'timezone' => ['required', 'timezone'],
             'direction' => ['sometimes', 'required', Rule::in(array_keys(Device::DIRECTION_OPTIONS))],
         ])->validate();
@@ -52,6 +54,7 @@ final class TenantDeviceRegistration
                     'serial' => $data['serial_number'], 'device_name' => $data['name'],
                     'source_cidr' => $sourceCidr,
                     'timezone' => $data['timezone'], 'enabled' => true, 'capabilities' => array_keys(GatewayCommands::OPERATIONS),
+                    'device_location_id' => $data['device_location_id'] ?? null,
                 ]);
             });
         } catch (UniqueConstraintViolationException $exception) {

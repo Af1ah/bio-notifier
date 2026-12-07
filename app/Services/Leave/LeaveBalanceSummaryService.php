@@ -4,6 +4,7 @@ namespace App\Services\Leave;
 
 use App\Models\User;
 use Carbon\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -17,6 +18,36 @@ final class LeaveBalanceSummaryService
         $scope = $userId === null ? 'global' : 'user:'.$userId;
         DB::table('leave_balance_revisions')->insertOrIgnore(['scope' => $scope, 'revision' => 0]);
         DB::table('leave_balance_revisions')->where('scope', $scope)->increment('revision');
+    }
+
+    /** @param Collection<int, User> $users */
+    public function getMany(Collection $users, int $typeId, Carbon $date): array
+    {
+        if ($users->isEmpty()) {
+            return [];
+        }
+
+        if ($typeId < 1 || ! $date->isSameDay(Carbon::today(LeaveSettingsService::timezone()))
+            || ! Schema::hasTable('leave_balance_summaries')) {
+            return $users->mapWithKeys(fn (User $user) => [$user->id => $this->get($user, $typeId, $date)])->all();
+        }
+
+        $scopes = $users->map(fn (User $user) => 'user:'.$user->id)->push('global');
+        $revisions = DB::table('leave_balance_revisions')->whereIn('scope', $scopes)->pluck('revision', 'scope');
+        $summaries = DB::table('leave_balance_summaries')
+            ->whereIn('user_id', $users->pluck('id'))->where('leave_type_id', $typeId)
+            ->where('as_of', $date->toDateString())->get()->keyBy('user_id');
+
+        return $users->mapWithKeys(function (User $user) use ($typeId, $date, $revisions, $summaries) {
+            $summary = $summaries->get($user->id);
+            $fresh = $summary
+                && (int) $summary->global_revision === (int) $revisions->get('global', 0)
+                && (int) $summary->employee_revision === (int) $revisions->get('user:'.$user->id, 0);
+
+            return [$user->id => $fresh
+                ? json_decode($summary->balances, true, 512, JSON_THROW_ON_ERROR)
+                : $this->get($user, $typeId, $date)];
+        })->all();
     }
 
     private function revisions(User $user): array

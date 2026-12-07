@@ -53,7 +53,11 @@ class EmployeeDetailsTest extends TestCase
         $this->assertSame('000012345678', $employee->fresh()->bank_account_number);
         $this->assertSame('Updated branch', $employee->fresh()->bank_branch);
         Livewire::test(ViewUser::class, ['record' => $employee->id])
-            ->assertSee('Bank details')->assertSee('Female')->assertSee('12 Apr 1995')->assertSee('000012345678')->assertSee('Updated branch');
+            ->assertSee('Female')->assertSee('12 Apr 1995')->assertDontSee('Updated branch')
+            ->assertDontSee('Device access')
+            ->set('profileTab', 'payroll')->assertSee('Bank details')
+            ->assertSee('•••• 5678')->assertDontSee('000012345678')->assertSee('Updated branch')
+            ->set('profileTab', 'device-access')->assertDontSee('Device password');
     }
 
     public function test_future_birth_date_and_unknown_gender_are_rejected(): void
@@ -98,8 +102,11 @@ class EmployeeDetailsTest extends TestCase
         $this->assertSame('654321', $employee->fresh()->device_password);
 
         Livewire::test(ViewUser::class, ['record' => $employee->id])
+            ->assertDontSee('Device password')
+            ->set('profileTab', 'device-access')
             ->assertSee('Device password')
-            ->assertSee('•••••• (Configured)');
+            ->assertSee('•••••• (Configured)')
+            ->assertDontSee('Latest biometric transfer');
     }
 
     public function test_invalid_device_passwords_are_rejected(): void

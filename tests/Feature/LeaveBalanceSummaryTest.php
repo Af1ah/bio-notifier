@@ -70,6 +70,38 @@ class LeaveBalanceSummaryTest extends TestCase
         $this->assertSame(1, DB::table('leave_balance_summaries')->count());
     }
 
+    public function test_batch_loads_warm_balances_and_refreshes_a_stale_employee(): void
+    {
+        $service = app(LeaveBalanceSummaryService::class);
+        $employees = collect([$this->user]);
+        for ($number = 1; $number < 50; $number++) {
+            $employees->push(User::create(['pin' => 'batch-'.$number, 'name' => 'Employee '.$number]));
+        }
+
+        $this->opening('initial', 4);
+        $service->getMany($employees, $this->type->id, today());
+
+        foreach ([25, 50] as $size) {
+            DB::enableQueryLog();
+            DB::flushQueryLog();
+            $balances = $service->getMany($employees->take($size), $this->type->id, today());
+            $queries = DB::getQueryLog();
+            DB::disableQueryLog();
+
+            $this->assertCount($size, $balances);
+            $this->assertSame(4, $balances[$this->user->id]['available_half_units']);
+            $this->assertLessThanOrEqual(4, count($queries));
+            foreach ($queries as $query) {
+                $this->assertStringNotContainsString('leave_credit_lots', $query['query']);
+            }
+        }
+
+        $this->opening('adjusted', 2);
+        $balances = $service->getMany($employees, $this->type->id, today());
+        $this->assertSame(6, $balances[$this->user->id]['available_half_units']);
+        $this->assertSame(0, $balances[$employees->last()->id]['available_half_units']);
+    }
+
     public function test_hr_role_can_manage_leave_balances(): void
     {
         $this->actor->update(['privilege' => User::HR_PRIVILEGE]);
@@ -111,7 +143,7 @@ class LeaveBalanceSummaryTest extends TestCase
     {
         $this->opening('profile', 4);
         $page = Livewire::test(LeaveBalances::class)->assertCanSeeTableRecords([$this->user]);
-        $this->assertSame(['name', 'available', 'reserved'], array_keys($page->instance()->getTable()->getColumns()));
+        $this->assertSame(['name', 'available', 'reserved', 'expiring'], array_keys($page->instance()->getTable()->getColumns()));
         Livewire::test(EmployeeLeaveBalances::class, ['record' => $this->user])->assertSee('Paid leave')
             ->assertSee('Available days')->assertSee('Reserved days')->call('showHistory', $this->type->id)->assertSee('Reviewed balance');
         $this->actingAs($this->user);

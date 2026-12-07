@@ -10,7 +10,6 @@ use App\Jobs\PushEbioUserJob;
 use App\Models\Branch;
 use App\Models\Department;
 use App\Models\Device;
-use App\Models\DeviceCommand;
 use App\Models\Schedule;
 use App\Models\TaskGroup;
 use App\Models\PayrollTemplate;
@@ -40,15 +39,15 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Infolists\Components\ViewEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
-use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Tabs;
+use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Schema;
 use Filament\Tables;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\Storage;
 
 class UserResource extends Resource
 {
@@ -87,33 +86,171 @@ class UserResource extends Resource
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
-            Section::make('Employee Information')
-                ->schema([
-                    TextInput::make('pin')
-                        ->label('Employee ID (PIN)')
-                        ->required()
-                        ->unique(ignoreRecord: true)
-                        ->autocomplete('off'),
-                    TextInput::make('name')
-                        ->autocomplete('off'),
-                    DatePicker::make('date_of_birth')
-                        ->label('Date of birth')
-                        ->maxDate(fn () => now(\App\Services\Support\TenantTimezone::get())->toDateString())
-                        ->nullable(),
-                    Select::make('gender')
-                        ->options(User::GENDER_OPTIONS)
-                        ->in(array_keys(User::GENDER_OPTIONS))
-                        ->nullable(),
-                    TextInput::make('email')
-                        ->email()
-                        ->unique(ignoreRecord: true)
-                        ->nullable()
-                        ->autocomplete('off'),
-                    TextInput::make('whatsapp_number')
-                        ->label('WhatsApp Number')
-                        ->hint('Include country code without +, e.g., 919876543210')
-                        ->tel()
-                        ->nullable(),
+            Tabs::make('Employee settings')->tabs([
+                Tab::make('Overview')->schema([
+                    Section::make('Profile')
+                        ->schema([
+                            TextInput::make('pin')
+                                ->label('Employee ID (PIN)')
+                                ->required()
+                                ->unique(ignoreRecord: true)
+                                ->autocomplete('off'),
+                            TextInput::make('name')
+                                ->autocomplete('off'),
+                            DatePicker::make('date_of_birth')
+                                ->label('Date of birth')
+                                ->maxDate(fn () => now(\App\Services\Support\TenantTimezone::get())->toDateString())
+                                ->nullable(),
+                            Select::make('gender')
+                                ->options(User::GENDER_OPTIONS)
+                                ->in(array_keys(User::GENDER_OPTIONS))
+                                ->nullable(),
+                            TextInput::make('email')
+                                ->email()
+                                ->unique(ignoreRecord: true)
+                                ->nullable()
+                                ->autocomplete('off'),
+                            TextInput::make('whatsapp_number')
+                                ->label('WhatsApp Number')
+                                ->hint('Include country code without +, e.g., 919876543210')
+                                ->tel()
+                                ->nullable(),
+                            DatePicker::make('valid_from')
+                                ->label('Joining date')
+                                ->nullable(),
+                            DatePicker::make('valid_to')
+                                ->label('Last working date')
+                                ->nullable(),
+                            Toggle::make('is_enabled')
+                                ->default(true),
+                        ])
+                        ->columns(2)
+                        ->columnSpanFull(),
+                    Section::make('Organisation')
+                        ->schema([
+                            Select::make('branch_id')
+                                ->relationship('branch', 'name')
+                                ->getOptionLabelFromRecordUsing(fn ($record) => $record->display_name)
+                                ->label('Branch')
+                                ->default(fn () => Branch::count() === 1 ? Branch::first()->id : null)
+                                ->live()
+                                ->nullable(),
+                            Select::make('department_id')
+                                ->relationship('department', 'name', fn ($query, $get) => $get('branch_id')
+                                        ? $query->whereHas('branches', fn ($q) => $q->where('branches.id', $get('branch_id')))
+                                        : $query
+                                )
+                                ->label('Department')
+                                ->default(fn () => Department::count() === 1 ? Department::first()->id : null)
+                                ->nullable(),
+                            Select::make('group')
+                                ->label('Designation / Group')
+                                ->options(User::whereNotNull('group')->where('group', '!=', '')->distinct()->pluck('group', 'group'))
+                                ->searchable()
+                                ->createOptionForm([
+                                    TextInput::make('name')->required()->label('Name'),
+                                ])
+                                ->createOptionUsing(fn (array $data) => $data['name'])
+                                ->nullable(),
+                            TextInput::make('religion')->maxLength(80)->helperText('Optional. Used only for holiday eligibility filters.'),
+                            Select::make('taskGroups')
+                                ->relationship('taskGroups', 'name')
+                                ->label('Task Groups')
+                                ->multiple()
+                                ->searchable()
+                                ->default(fn () => TaskGroup::count() === 1 ? [TaskGroup::first()->id] : [])
+                                ->createOptionForm([
+                                    TextInput::make('name')->required(),
+                                    Textarea::make('description'),
+                                ])
+                                ->nullable(),
+                        ])
+                        ->columns(3)
+                        ->columnSpanFull()
+                        ->collapsed(),
+                ]),
+                Tab::make('Payroll')->schema([
+                    Section::make('Payroll')
+                        ->description('Enable payroll only when this employee should receive salary slips. Disabled employees do not get a payroll profile or default pay values.')
+                        ->relationship('payrollProfile')
+                        ->saveRelationshipsBeforeChildrenUsing(function (Section $component): void {
+                            $employee = $component->getRecord();
+                            app(EmployeePayrollEditorService::class)->save($employee, $component->getChildSchema()->getState(shouldCallHooksBefore: false), auth()->user());
+                            $component->cachedExistingRecord($employee->payrollProfile()->first());
+                        })
+                        ->schema([
+                            Toggle::make('payroll_enabled')
+                                ->label('Include in payroll')
+                                ->helperText('Only enabled employees are included when salary slips are generated.')
+                                ->default(false)
+                                ->live(),
+                            Select::make('payroll_template_id')
+                                ->label('Payroll template')
+                                ->options(fn () => PayrollTemplate::query()->orderBy('name')->pluck('name', 'id'))
+                                ->searchable()
+                                ->placeholder('Individual pay settings')
+                                ->live()
+                                ->visible(fn ($get) => (bool) $get('payroll_enabled')),
+                            Select::make('template_overrides')
+                                ->label('Keep this employee’s own amounts')
+                                ->multiple()
+                                ->options(['basic_salary_minor' => 'Base pay', 'housing_allowance_minor' => 'Housing allowance', 'transport_allowance_minor' => 'Transport allowance', 'other_allowance_minor' => 'Other allowance', 'fixed_deduction_minor' => 'Fixed deduction', 'overtime_hourly_rate_minor' => 'Overtime hourly rate'])
+                                ->visible(fn ($get) => (bool) $get('payroll_enabled') && filled($get('payroll_template_id'))),
+                            Select::make('pay_basis')
+                                ->label('Pay basis')
+                                ->options([
+                                    'monthly' => 'Monthly salary',
+                                    'daily' => 'Daily rate (pay for worked days)',
+                                    'hourly' => 'Hourly rate (pay for approved worked time)',
+                                ])
+                                ->default('monthly')
+                                ->helperText('Monthly salary does not deduct holidays or weekly-offs. Daily and hourly employees are paid only for approved attendance.')
+                                ->live()
+                                ->required(fn ($get) => (bool) $get('payroll_enabled'))
+                                ->visible(fn ($get) => (bool) $get('payroll_enabled')),
+                            DatePicker::make('effective_from')
+                                ->label('Salary effective from')
+                                ->native(false)
+                                ->default(today())
+                                ->visible(fn ($get) => (bool) $get('payroll_enabled')),
+                            DatePicker::make('employment_starts_on')->label('Employment starts on')->native(false)->visible(fn ($get) => (bool) $get('payroll_enabled')),
+                            DatePicker::make('employment_ends_on')->label('Employment ends on')->native(false)->afterOrEqual('employment_starts_on')->helperText('Monthly salary and recurring amounts are prorated by eligible calendar days.')->visible(fn ($get) => (bool) $get('payroll_enabled')),
+                            self::moneyInput('basic_salary_minor', fn ($get): string => match ($get('pay_basis') ?? 'monthly') {
+                                'daily' => 'Daily rate',
+                                'hourly' => 'Hourly rate',
+                                default => 'Basic monthly salary',
+                            })->required(fn ($get) => (bool) $get('payroll_enabled'))->visible(fn ($get) => (bool) $get('payroll_enabled')),
+                            self::moneyInput('housing_allowance_minor', 'Housing allowance')
+                                ->visible(fn ($get): bool => (bool) $get('payroll_enabled') && ($get('pay_basis') ?? 'monthly') === 'monthly'),
+                            self::moneyInput('transport_allowance_minor', 'Transport allowance')
+                                ->visible(fn ($get): bool => (bool) $get('payroll_enabled') && ($get('pay_basis') ?? 'monthly') === 'monthly'),
+                            self::moneyInput('other_allowance_minor', 'Other allowance')
+                                ->visible(fn ($get): bool => (bool) $get('payroll_enabled') && ($get('pay_basis') ?? 'monthly') === 'monthly'),
+                            self::moneyInput('fixed_deduction_minor', 'Fixed monthly deduction')
+                                ->visible(fn ($get): bool => (bool) $get('payroll_enabled') && ($get('pay_basis') ?? 'monthly') === 'monthly'),
+                            self::moneyInput('overtime_hourly_rate_minor', 'Overtime hourly rate')
+                                ->helperText('For hourly employees, leave this at 0 to pay approved overtime at the regular hourly rate.')
+                                ->visible(fn ($get) => (bool) $get('payroll_enabled')),
+                        ])
+                        ->columns([
+                            'default' => 1,
+                            'md' => 2,
+                            'xl' => 3,
+                        ])
+                        ->columnSpanFull(),
+                    Section::make('Bank details')
+                        ->schema([
+                            TextInput::make('bank_account_holder')->label('Account holder name')->maxLength(255)->nullable(),
+                            TextInput::make('bank_name')->label('Bank name')->maxLength(255)->nullable(),
+                            TextInput::make('bank_account_number')->label('Account number')->maxLength(64)->autocomplete('off')->nullable(),
+                            TextInput::make('bank_branch')->label('Branch')->maxLength(255)->nullable(),
+                            TextInput::make('bank_ifsc_code')->label('IFSC code')->maxLength(32)->nullable(),
+                            TextInput::make('bank_swift_code')->label('SWIFT / BIC code')->maxLength(32)->nullable(),
+                        ])
+                        ->columns(2)
+                        ->columnSpanFull(),
+                ]),
+                Tab::make('Device access')->schema([
                     TextInput::make('card_number')
                         ->label('Card Number')
                         ->autocomplete('off'),
@@ -137,233 +274,56 @@ class UserResource extends Resource
                         ->nullable()
                         ->dehydrateStateUsing(fn ($state) => filled($state) ? (string) $state : null)
                         ->autocomplete('new-password'),
-                    DatePicker::make('valid_from')
-                        ->label('Joining date')
-                        ->nullable(),
-                    DatePicker::make('valid_to')
-                        ->label('Last working date')
-                        ->nullable(),
-                    Toggle::make('is_enabled')
-                        ->default(true),
-                ])
-                ->columns(2)
-                ->columnSpanFull(),
-            Section::make('Bank details')
-                ->schema([
-                    TextInput::make('bank_account_holder')->label('Account holder name')->maxLength(255)->nullable(),
-                    TextInput::make('bank_name')->label('Bank name')->maxLength(255)->nullable(),
-                    TextInput::make('bank_account_number')->label('Account number')->maxLength(64)->autocomplete('off')->nullable(),
-                    TextInput::make('bank_branch')->label('Branch')->maxLength(255)->nullable(),
-                    TextInput::make('bank_ifsc_code')->label('IFSC code')->maxLength(32)->nullable(),
-                    TextInput::make('bank_swift_code')->label('SWIFT / BIC code')->maxLength(32)->nullable(),
-                ])
-                ->columns(2)
-                ->columnSpanFull(),
-            Section::make('Organisation details')
-                ->schema([
-                    Select::make('branch_id')
-                        ->relationship('branch', 'name')
-                        ->getOptionLabelFromRecordUsing(fn ($record) => $record->display_name)
-                        ->label('Branch')
-                        ->default(fn () => Branch::count() === 1 ? Branch::first()->id : null)
-                        ->live()
-                        ->nullable(),
-                    Select::make('department_id')
-                        ->relationship('department', 'name', fn ($query, $get) => $get('branch_id')
-                                ? $query->whereHas('branches', fn ($q) => $q->where('branches.id', $get('branch_id')))
-                                : $query
-                        )
-                        ->label('Department')
-                        ->default(fn () => Department::count() === 1 ? Department::first()->id : null)
-                        ->nullable(),
-                    Select::make('group')
-                        ->label('Designation / Group')
-                        ->options(User::whereNotNull('group')->where('group', '!=', '')->distinct()->pluck('group', 'group'))
-                        ->searchable()
-                        ->createOptionForm([
-                            TextInput::make('name')->required()->label('Name'),
-                        ])
-                        ->createOptionUsing(fn (array $data) => $data['name'])
-                        ->nullable(),
-                    TextInput::make('religion')->maxLength(80)->helperText('Optional. Used only for holiday eligibility filters.'),
-                    Select::make('taskGroups')
-                        ->relationship('taskGroups', 'name')
-                        ->label('Task Groups')
-                        ->multiple()
-                        ->searchable()
-                        ->default(fn () => TaskGroup::count() === 1 ? [TaskGroup::first()->id] : [])
-                        ->createOptionForm([
-                            TextInput::make('name')->required(),
-                            Textarea::make('description'),
-                        ])
-                        ->nullable(),
-                ])
-                ->columns(3)
-                ->columnSpanFull()
-                ->collapsed(),
-            Section::make('Payroll')
-                ->description('Enable payroll only when this employee should receive salary slips. Disabled employees do not get a payroll profile or default pay values.')
-                ->relationship('payrollProfile')
-                ->saveRelationshipsBeforeChildrenUsing(function (Section $component): void {
-                    $employee = $component->getRecord();
-                    app(EmployeePayrollEditorService::class)->save($employee, $component->getChildSchema()->getState(shouldCallHooksBefore: false), auth()->user());
-                    $component->cachedExistingRecord($employee->payrollProfile()->first());
-                })
-                ->schema([
-                    Toggle::make('payroll_enabled')
-                        ->label('Include in payroll')
-                        ->helperText('Only enabled employees are included when salary slips are generated.')
-                        ->default(false)
-                        ->live(),
-                    Select::make('payroll_template_id')
-                        ->label('Payroll template')
-                        ->options(fn () => PayrollTemplate::query()->orderBy('name')->pluck('name', 'id'))
-                        ->searchable()
-                        ->placeholder('Individual pay settings')
-                        ->live()
-                        ->visible(fn ($get) => (bool) $get('payroll_enabled')),
-                    Select::make('template_overrides')
-                        ->label('Keep this employee’s own amounts')
-                        ->multiple()
-                        ->options(['basic_salary_minor' => 'Base pay', 'housing_allowance_minor' => 'Housing allowance', 'transport_allowance_minor' => 'Transport allowance', 'other_allowance_minor' => 'Other allowance', 'fixed_deduction_minor' => 'Fixed deduction', 'overtime_hourly_rate_minor' => 'Overtime hourly rate'])
-                        ->visible(fn ($get) => (bool) $get('payroll_enabled') && filled($get('payroll_template_id'))),
-                    Select::make('pay_basis')
-                        ->label('Pay basis')
-                        ->options([
-                            'monthly' => 'Monthly salary',
-                            'daily' => 'Daily rate (pay for worked days)',
-                            'hourly' => 'Hourly rate (pay for approved worked time)',
-                        ])
-                        ->default('monthly')
-                        ->helperText('Monthly salary does not deduct holidays or weekly-offs. Daily and hourly employees are paid only for approved attendance.')
-                        ->live()
-                        ->required(fn ($get) => (bool) $get('payroll_enabled'))
-                        ->visible(fn ($get) => (bool) $get('payroll_enabled')),
-                    DatePicker::make('effective_from')
-                        ->label('Salary effective from')
-                        ->native(false)
-                        ->default(today())
-                        ->visible(fn ($get) => (bool) $get('payroll_enabled')),
-                    DatePicker::make('employment_starts_on')->label('Employment starts on')->native(false)->visible(fn ($get) => (bool) $get('payroll_enabled')),
-                    DatePicker::make('employment_ends_on')->label('Employment ends on')->native(false)->afterOrEqual('employment_starts_on')->helperText('Monthly salary and recurring amounts are prorated by eligible calendar days.')->visible(fn ($get) => (bool) $get('payroll_enabled')),
-                    self::moneyInput('basic_salary_minor', fn ($get): string => match ($get('pay_basis') ?? 'monthly') {
-                        'daily' => 'Daily rate',
-                        'hourly' => 'Hourly rate',
-                        default => 'Basic monthly salary',
-                    })->required(fn ($get) => (bool) $get('payroll_enabled'))->visible(fn ($get) => (bool) $get('payroll_enabled')),
-                    self::moneyInput('housing_allowance_minor', 'Housing allowance')
-                        ->visible(fn ($get): bool => (bool) $get('payroll_enabled') && ($get('pay_basis') ?? 'monthly') === 'monthly'),
-                    self::moneyInput('transport_allowance_minor', 'Transport allowance')
-                        ->visible(fn ($get): bool => (bool) $get('payroll_enabled') && ($get('pay_basis') ?? 'monthly') === 'monthly'),
-                    self::moneyInput('other_allowance_minor', 'Other allowance')
-                        ->visible(fn ($get): bool => (bool) $get('payroll_enabled') && ($get('pay_basis') ?? 'monthly') === 'monthly'),
-                    self::moneyInput('fixed_deduction_minor', 'Fixed monthly deduction')
-                        ->visible(fn ($get): bool => (bool) $get('payroll_enabled') && ($get('pay_basis') ?? 'monthly') === 'monthly'),
-                    self::moneyInput('overtime_hourly_rate_minor', 'Overtime hourly rate')
-                        ->helperText('For hourly employees, leave this at 0 to pay approved overtime at the regular hourly rate.')
-                        ->visible(fn ($get) => (bool) $get('payroll_enabled')),
-                ])
-                ->columns([
-                    'default' => 1,
-                    'md' => 2,
-                    'xl' => 3,
-                ])
-                ->columnSpanFull()
-                ->collapsed(),
+                ])->columns(2),
+            ])->columnSpanFull(),
         ]);
     }
 
     public static function infolist(Schema $schema): Schema
     {
-        return $schema
-            ->components([
-                Group::make([
-                    Section::make('Employee Details')
-                        ->schema([
-                            TextEntry::make('name')
-                                ->label('Name')
-                                ->weight('bold')
-                                ->size('lg'),
-                            TextEntry::make('pin')
-                                ->label('PIN'),
-                            TextEntry::make('date_of_birth')->label('Date of birth')->date('d M Y')->placeholder('—'),
-                            TextEntry::make('gender')->formatStateUsing(fn ($state) => User::GENDER_OPTIONS[$state] ?? $state)->placeholder('—'),
-                            TextEntry::make('whatsapp_number')
-                                ->label('WhatsApp Number')
-                                ->default('Not Provided'),
-                            TextEntry::make('branch.name')
-                                ->label('Branch')
-                                ->default('Not Assigned'),
-                            TextEntry::make('department.name')
-                                ->label('Department')
-                                ->default('Not Assigned'),
-                            TextEntry::make('group')
-                                ->label('Designation / Group')
-                                ->default('Not Assigned'),
-                            TextEntry::make('device_password')
-                                ->visible(fn (): bool => (bool) auth('web')->user()?->canManageDevices())
-                                ->label('Device password')
-                                ->state(fn (User $record): string => filled($record->device_password) ? '•••••• (Configured)' : 'Not set'),
-                            TextEntry::make('portal_enabled')
-                                ->label('Employee portal')
-                                ->badge()
-                                ->state(fn (User $record) => $record->canAccessEmployeePortal())
-                                ->color(fn ($state) => $state ? 'success' : 'gray')
-                                ->formatStateUsing(fn ($state) => $state ? 'Available' : 'Unavailable'),
-                            TextEntry::make('fingerprints')
-                                ->visible(fn (): bool => (bool) auth('web')->user()?->canManageDevices() && in_array(tenant()?->device_integration, [DeviceIntegration::EBIO, DeviceIntegration::GATEWAY], true))
-                                ->label('Stored fingerprint templates')
-                                ->state(fn (User $record): string => implode(', ', self::storedFingerprintLabels($record)) ?: 'None stored')
-                                ->columnSpanFull(),
-                            TextEntry::make('face_templates')
-                                ->visible(fn (): bool => (bool) auth('web')->user()?->canManageDevices() && in_array(tenant()?->device_integration, [DeviceIntegration::EBIO, DeviceIntegration::GATEWAY], true))
-                                ->label('Stored face templates')
-                                ->state(fn (User $record): string => ($count = count(self::storedFaceTemplates($record))) > 0 ? "{$count} stored" : 'None stored'),
-                            TextEntry::make('ai_face_photo_path')
-                                ->visible(fn (): bool => (bool) auth('web')->user()?->canManageDevices() && in_array(tenant()?->device_integration, [DeviceIntegration::EBIO, DeviceIntegration::GATEWAY], true))
-                                ->label('Stored AI Face JPEG')
-                                ->state(fn (User $record): string => $record->ai_face_photo_path && Storage::disk('local')->exists($record->ai_face_photo_path) ? 'Stored' : 'None stored'),
-                            ViewEntry::make('stored_face_photo')->label('Saved JPEG photo')
-                                ->visible(fn (): bool => (bool) auth('web')->user()?->canManageDevices() && in_array(tenant()?->device_integration, [DeviceIntegration::EBIO, DeviceIntegration::GATEWAY], true))
-                                ->view('filament.infolists.employee-face-photo')
-                                ->columnSpanFull(),
-                            TextEntry::make('biometric_transfer_status')
-                                ->visible(fn (): bool => tenant()?->device_integration === DeviceIntegration::GATEWAY)
-                                ->label('Latest biometric transfer')
-                                ->state(fn (User $record): string => self::latestBiometricTransfer($record)),
-                            TextEntry::make('device_verification_type')
-                                ->visible(fn (): bool => (bool) auth('web')->user()?->canManageDevices() && DeviceIntegration::usesEbio())
-                                ->label('Verification type')
-                                ->default('Not reported'),
-                        ])->columns(['default' => 2, 'sm' => 2, 'md' => 2]),
-
-                    Section::make('Bank details')
-                        ->schema([
-                            TextEntry::make('bank_account_holder')->label('Account holder name')->placeholder('—'),
-                            TextEntry::make('bank_name')->label('Bank name')->placeholder('—'),
-                            TextEntry::make('bank_account_number')->label('Account number')->placeholder('—'),
-                            TextEntry::make('bank_branch')->label('Branch')->placeholder('—'),
-                            TextEntry::make('bank_ifsc_code')->label('IFSC code')->placeholder('—'),
-                            TextEntry::make('bank_swift_code')->label('SWIFT / BIC code')->placeholder('—'),
-                        ])->columns(2),
-                    Section::make('Shift Details')
-                        ->schema([
-                            TextEntry::make('shift')
-                                ->label('Active Shift')
-                                ->state(function ($record) {
-                                    $date = now(\App\Services\Support\TenantTimezone::get());
-                                    $assignment = app(ShiftAssignmentResolver::class)->resolve($record, $date);
-                                    if (! $assignment) {
-                                        return 'No Active Schedule';
-                                    }
-
-                                    return $assignment->slots->map(function ($slot) use ($date) {
-                                        $rule = $slot->schedule?->activeRuleRevision($date);
-
-                                        return ($slot->schedule?->name ?? 'Shift').' ('.substr($rule?->start_time ?? '--:--', 0, 5).'–'.substr($rule?->end_time ?? '--:--', 0, 5).')';
-                                    })->join(', ');
-                                }),
-                        ]),
+        return $schema->components([
+            Tabs::make('Employee profile')->livewireProperty('profileTab')->tabs([
+                'overview' => Tab::make('Overview')->schema([
+                    Section::make('Employment')->schema([
+                        TextEntry::make('pin')->label('Employee ID'),
+                        TextEntry::make('is_enabled')->label('Status')->badge()
+                            ->state(fn (User $record): string => $record->is_enabled ? 'Enabled' : 'Disabled')
+                            ->color(fn (string $state): string => $state === 'Enabled' ? 'success' : 'gray'),
+                        TextEntry::make('group')->label('Role / group')->placeholder('—'),
+                        TextEntry::make('branch.name')->placeholder('—'),
+                        TextEntry::make('department.name')->placeholder('—'),
+                        TextEntry::make('shift')
+                            ->label('Current shift')
+                            ->state(function ($record) {
+                                $date = now(\App\Services\Support\TenantTimezone::get());
+                                $assignment = app(ShiftAssignmentResolver::class)->resolve($record, $date);
+                                if (! $assignment) {
+                                    return 'Unassigned';
+                                }
+                                return $assignment->slots->map(function ($slot) use ($date) {
+                                    $rule = $slot->schedule?->activeRuleRevision($date);
+                                    return ($slot->schedule?->name ?? 'Shift').' ('.substr($rule?->start_time ?? '--:--', 0, 5).'–'.substr($rule?->end_time ?? '--:--', 0, 5).')';
+                                })->join(', ');
+                            }),
+                    ])->columns(['sm' => 2, 'xl' => 3]),
+                    Section::make('Personal details')->schema([
+                        TextEntry::make('email')->placeholder('—'),
+                        TextEntry::make('whatsapp_number')->label('WhatsApp')->placeholder('—'),
+                        TextEntry::make('date_of_birth')->label('Date of birth')->date('d M Y')->placeholder('—'),
+                        TextEntry::make('gender')->formatStateUsing(fn ($state) => User::GENDER_OPTIONS[$state] ?? $state)->placeholder('—'),
+                        TextEntry::make('portal_enabled')->label('Employee portal')->badge()
+                            ->state(fn (User $record): string => $record->canAccessEmployeePortal() ? 'Available' : 'Unavailable'),
+                    ])->columns(2)->collapsed(),
+                ]),
+                'attendance' => Tab::make('Attendance')->schema([
+                    ViewEntry::make('calendar')->hiddenLabel()->view('filament.tenant.components.attendance-calendar')->columnSpanFull(),
+                ]),
+                'leave' => Tab::make('Leave')
+                    ->visible(fn (): bool => (bool) auth()->user()?->hasManagementAccess())
+                    ->schema([
+                        ViewEntry::make('leave_balances')->hiddenLabel()->view('filament.tenant.components.employee-leave-balances')->columnSpanFull(),
+                    ]),
+                'payroll' => Tab::make('Payroll')->schema([
                     Section::make('Payroll')
                         ->schema([
                             TextEntry::make('payrollProfile.payroll_enabled')
@@ -394,21 +354,42 @@ class UserResource extends Resource
                             'default' => 1,
                             'md' => 2,
                         ]),
-                ])->columnSpanFull(),
-
-                Section::make('Leave balance')
-                    ->visible(fn (): bool => (bool) auth()->user()?->hasManagementAccess())
-                    ->schema([ViewEntry::make('leave_balances')->hiddenLabel()->view('filament.tenant.components.employee-leave-balances')->columnSpanFull()])
-                    ->columnSpanFull(),
-
-                Section::make('Attendance Calendar')
+                    Section::make('Bank details')
+                        ->schema([
+                            TextEntry::make('bank_account_holder')->label('Account holder name')->placeholder('—'),
+                            TextEntry::make('bank_name')->label('Bank name')->placeholder('—'),
+                            TextEntry::make('bank_account_number')->label('Account number')->formatStateUsing(fn (string $state): string => '••••'.(mb_strlen($state) > 4 ? ' '.mb_substr($state, -4) : ''))->placeholder('—'),
+                            TextEntry::make('bank_branch')->label('Branch')->placeholder('—'),
+                            TextEntry::make('bank_ifsc_code')->label('IFSC code')->placeholder('—'),
+                            TextEntry::make('bank_swift_code')->label('SWIFT / BIC code')->placeholder('—'),
+                        ])->columns(2),
+                ]),
+                'device-access' => Tab::make('Device access')
+                    ->visible(fn (): bool => (bool) auth('web')->user()?->canManageDevices())
                     ->schema([
-                        ViewEntry::make('calendar')
-                            ->hiddenLabel()
-                            ->view('filament.tenant.components.attendance-calendar')
+                        TextEntry::make('card_number')->label('Card number')->placeholder('—'),
+                        TextEntry::make('device_password')->label('Device password')
+                            ->state(fn (User $record): string => filled($record->device_password) ? '•••••• (Configured)' : 'Not set'),
+                        TextEntry::make('fingerprints')
+                            ->visible(fn (): bool => in_array(tenant()?->device_integration, [DeviceIntegration::EBIO, DeviceIntegration::GATEWAY], true))
+                            ->label('Stored fingerprint templates')
+                            ->state(fn (User $record): string => implode(', ', self::storedFingerprintLabels($record)) ?: 'None stored')
                             ->columnSpanFull(),
-                    ])->columnSpanFull(),
-            ]);
+                        TextEntry::make('face_templates')
+                            ->visible(fn (): bool => in_array(tenant()?->device_integration, [DeviceIntegration::EBIO, DeviceIntegration::GATEWAY], true))
+                            ->label('Stored face templates')
+                            ->state(fn (User $record): string => ($count = count(self::storedFaceTemplates($record))) > 0 ? "{$count} stored" : 'None stored'),
+                        ViewEntry::make('stored_face_photo')->label('Saved face photo')
+                            ->visible(fn (): bool => in_array(tenant()?->device_integration, [DeviceIntegration::EBIO, DeviceIntegration::GATEWAY], true))
+                            ->view('filament.infolists.employee-face-photo')
+                            ->columnSpanFull(),
+                        TextEntry::make('device_verification_type')
+                            ->visible(fn (): bool => DeviceIntegration::usesEbio())
+                            ->label('Verification type')
+                            ->default('Not reported'),
+                    ])->columns(2),
+            ])->columnSpanFull(),
+        ]);
     }
 
     private static function moneyInput(string $name, string|\Closure $label): TextInput
@@ -1047,26 +1028,5 @@ class UserResource extends Resource
             ->filter(fn (Device $device): bool => $commands->available($device, 'query_biodata'))
             ->mapWithKeys(fn (Device $device): array => [$device->id => $device->name ?: $device->serial_number])
             ->all();
-    }
-
-    private static function latestBiometricTransfer(User $record): string
-    {
-        $command = DeviceCommand::query()
-            ->whereIn('command_type', ['update_biodata', 'update_biophoto'])
-            ->latest('created_at')
-            ->get()
-            ->first(fn (DeviceCommand $command): bool => str_contains((string) $command->command_content, 'Employee: '.$record->pin.')'));
-        if (! $command) {
-            return 'No transfer requested yet';
-        }
-        $status = match ($command->status) {
-            'acknowledged' => $command->completionLabel(),
-            'failed' => 'Could not complete',
-            'expired' => 'Device did not respond',
-            'sent' => 'Waiting for device',
-            default => 'Queued',
-        };
-
-        return trim(($command->device?->name ?: $command->device?->serial_number ?: 'Device').' — '.$status);
     }
 }
