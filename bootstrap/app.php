@@ -18,6 +18,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'iclock/*',
             'login',
         ]);
+        $middleware->appendToGroup('web', \App\Http\Middleware\BrowserSecurityHeaders::class);
         $middleware->prependToGroup('web', \App\Http\Middleware\InitializeTenancyForLivewire::class);
         $middleware->append(\App\Http\Middleware\LogAllRequests::class);
     })

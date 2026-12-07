@@ -94,6 +94,7 @@ class TenantPanelProvider extends PanelProvider
             ->widgets([
             ])
             ->middleware([
+                \App\Http\Middleware\BrowserSecurityHeaders::class,
                 // \Stancl\Tenancy\Middleware\InitializeTenancyByDomain::class,
                 InitializeTenancyByShortname::class,
                 EncryptCookies::class,

@@ -6,6 +6,7 @@ use App\Filament\Master\Pages\Dashboard;
 use App\Filament\Master\Resources\Organisations\OrganisationResource;
 use App\Filament\Support\PanelPwa;
 use Filament\Actions\Action;
+use Filament\Auth\MultiFactor\App\AppAuthentication;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -28,6 +29,10 @@ class MasterPanelProvider extends PanelProvider
             ->id('master')
             ->path('master')
             ->login()
+            ->profile()
+            ->multiFactorAuthentication([
+                AppAuthentication::make()->recoverable(),
+            ])
             ->favicon(asset('icon-192-v3.png'))
             ->colors([
                 'primary' => Color::Amber,
@@ -42,6 +47,7 @@ class MasterPanelProvider extends PanelProvider
             ->widgets([
             ])
             ->middleware([
+                \App\Http\Middleware\BrowserSecurityHeaders::class,
                 EncryptCookies::class,
                 AddQueuedCookiesToResponse::class,
                 StartSession::class,
